@@ -270,6 +270,26 @@ export async function getJobLogs(repo: string, jobId: number): Promise<string | 
   return text.length > 2_000_000 ? text.slice(-2_000_000) : text;
 }
 
+/**
+ * Log langsung dari branch `ghpanel-logs` (diisi workflow tiap beberapa detik).
+ * Hanya dipakai kalau baris pertama menyebut run yang sama. null kalau tidak ada.
+ */
+export async function getLiveLog(repo: string, runId: number): Promise<string | null> {
+  try {
+    const data = await gh<{ content?: string; encoding?: string }>(
+      `/repos/${repo}/contents/console.log?ref=ghpanel-logs`
+    );
+    if (typeof data.content !== 'string' || data.encoding !== 'base64') return null;
+    const text = Buffer.from(data.content.replace(/\n/g, ''), 'base64').toString('utf8');
+    const nl = text.indexOf('\n');
+    const head = nl === -1 ? text : text.slice(0, nl);
+    if (head.trim() !== `# run=${runId}`) return null;
+    return nl === -1 ? '' : text.slice(nl + 1);
+  } catch {
+    return null;
+  }
+}
+
 // ---------- isi repo ----------
 
 interface ApiContent {

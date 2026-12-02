@@ -5,31 +5,64 @@ export interface TemplateFile {
   content: string;
 }
 
-const RUN_STEP_PY = `      - name: Jalanin bot
+/**
+ * Langkah jalan bot. Output bot disalin ke file log, lalu tiap 8 detik di-push
+ * ke branch `ghpanel-logs` (satu commit, ditimpa) supaya panel bisa menampilkan log langsung.
+ * Nilai secret TOKEN disensor sebelum di-push.
+ */
+function runStep(detect: string, notFound: string, extraEnv: string): string {
+  return `      - name: Jalanin bot
         run: |
+          LOG="$RUNNER_TEMP/console.log"
+          : > "$LOG"
           cmd="$START_CMD"
+${detect}
           if [ -z "$cmd" ]; then
-            for f in main.py bot.py app.py index.py run.py; do
-              if [ -f "$f" ]; then cmd="python $f"; break; fi
-            done
-          fi
-          if [ -z "$cmd" ]; then
-            echo "File bot tidak ketemu (main.py, bot.py, app.py, index.py, run.py). Upload file bot atau isi secret START_CMD."
+            echo "${notFound}"
             exit 1
           fi
-          echo "Menjalankan: $cmd"
-          timeout 345m bash -c "$cmd" && code=0 || code=$?
+          echo "Menjalankan: $cmd" | tee -a "$LOG"
+
+          mask() {
+            awk -v t="$TOKEN" 'BEGIN{n=length(t)} { if(n>0){ while((i=index($0,t))>0) $0=substr($0,1,i-1) "***" substr($0,i+n) } print }'
+          }
+          push_logs() {
+            (
+              d=$(mktemp -d) && cd "$d" || exit 0
+              { echo "# run=$GITHUB_RUN_ID"; tail -c 200000 "$LOG" | mask; } > console.log
+              cmp -s console.log "$RUNNER_TEMP/last.log" && exit 0
+              cp console.log "$RUNNER_TEMP/last.log"
+              git init -q -b ghpanel-logs
+              git config user.name ghpanel
+              git config user.email ghpanel@users.noreply.github.com
+              git add console.log
+              git commit -q -m "console log"
+              git push -q -f "https://x-access-token:$PANEL_LOG_TOKEN@github.com/$GITHUB_REPOSITORY.git" HEAD:refs/heads/ghpanel-logs
+            ) >/dev/null 2>&1 || true
+          }
+
+          ( while true; do sleep 8; push_logs; done ) &
+          pusher=$!
+          timeout 345m env -u PANEL_LOG_TOKEN bash -c "$cmd" 2>&1 | tee -a "$LOG"
+          code=\${PIPESTATUS[0]}
+          kill "$pusher" 2>/dev/null || true
+          push_logs
           # 124 = kena batas waktu (normal, dinyalakan lagi oleh langkah di bawah)
           if [ "$code" -ne 0 ] && [ "$code" -ne 124 ]; then exit "$code"; fi
         env:
           TOKEN: \${{ secrets.TOKEN }}
           START_CMD: \${{ secrets.START_CMD }}
-`;
+          PANEL_LOG_TOKEN: \${{ github.token }}
+${extraEnv}`;
+}
 
-const RUN_STEP_NODE = `      - name: Jalanin bot
-        run: |
-          cmd="$START_CMD"
-          if [ -z "$cmd" ]; then
+const DETECT_PY = `          if [ -z "$cmd" ]; then
+            for f in main.py bot.py app.py index.py run.py; do
+              if [ -f "$f" ]; then cmd="python $f"; break; fi
+            done
+          fi`;
+
+const DETECT_NODE = `          if [ -z "$cmd" ]; then
             if [ -f package.json ] && grep -q '"start"' package.json; then
               cmd="npm start"
             else
@@ -37,19 +70,19 @@ const RUN_STEP_NODE = `      - name: Jalanin bot
                 if [ -f "$f" ]; then cmd="node $f"; break; fi
               done
             fi
-          fi
-          if [ -z "$cmd" ]; then
-            echo "File bot tidak ketemu (index.js, main.js, bot.js, app.js, atau script start di package.json). Upload file bot atau isi secret START_CMD."
-            exit 1
-          fi
-          echo "Menjalankan: $cmd"
-          timeout 345m bash -c "$cmd" && code=0 || code=$?
-          # 124 = kena batas waktu (normal, dinyalakan lagi oleh langkah di bawah)
-          if [ "$code" -ne 0 ] && [ "$code" -ne 124 ]; then exit "$code"; fi
-        env:
-          TOKEN: \${{ secrets.TOKEN }}
-          START_CMD: \${{ secrets.START_CMD }}
-`;
+          fi`;
+
+const RUN_STEP_PY = runStep(
+  DETECT_PY,
+  'File bot tidak ketemu (main.py, bot.py, app.py, index.py, run.py). Upload file bot atau isi Startup Command.',
+  '          PYTHONUNBUFFERED: "1"\n'
+);
+
+const RUN_STEP_NODE = runStep(
+  DETECT_NODE,
+  'File bot tidak ketemu (index.js, main.js, bot.js, app.js, atau script start di package.json). Upload file bot atau isi Startup Command.',
+  ''
+);
 
 const RESTART_STEP = `
       - name: Nyalakan ulang otomatis
@@ -78,7 +111,7 @@ concurrency:
   cancel-in-progress: false
 
 permissions:
-  contents: read
+  contents: write
   actions: write
 
 jobs:

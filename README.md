@@ -128,3 +128,6 @@ components/           panel-shell, dashboard, server-console, server-files, serv
 lib/                  github.ts (API), auth.ts, db.ts, templates.ts, console-format.ts, ...
 mock/                 mock GitHub API untuk tes
 ```
+
+## Log langsung di Console
+Workflow template menyalin output bot ke branch `ghpanel-logs` (satu commit, ditimpa tiap 8 detik). Panel membaca file `console.log` di branch itu selama bot jalan. Setelah job selesai, panel pakai log penuh dari GitHub. Secret `TOKEN` disensor (`***`) sebelum dikirim. Repo public: isi branch itu bisa dibaca siapa saja, jangan cetak data rahasia. Template lengkap ada di `workflow-templates/` (`vps-python.yml`, `vps-nodejs.yml`) untuk server lama.

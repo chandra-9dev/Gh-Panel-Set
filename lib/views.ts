@@ -1,5 +1,5 @@
 import type { ServerRecord } from './db';
-import { getRepo, listWorkflowRuns, listRunJobs, getJobLogs } from './github';
+import { getRepo, listWorkflowRuns, listRunJobs, getJobLogs, getLiveLog } from './github';
 import { deriveStatus, isActiveRun, JOB_LIMIT_SECONDS } from './status';
 import type { ConsoleSnapshot, Runtime, RunSummary, ServerView } from './types';
 
@@ -93,6 +93,20 @@ export async function readConsole(rec: ServerRecord): Promise<ConsoleSnapshot> {
     };
   }
 
+  if (isActiveRun(run)) {
+    const live = await getLiveLog(rec.repo, run.id);
+    if (live !== null) {
+      const liveLines = live.split(/\r?\n/);
+      if (liveLines.length > 0 && liveLines[liveLines.length - 1] === '') liveLines.pop();
+      return {
+        status,
+        run,
+        lines: liveLines.length > MAX_LINES ? liveLines.slice(-MAX_LINES) : liveLines,
+        note: null,
+      };
+    }
+  }
+
   const text = await getJobLogs(rec.repo, job.id);
   if (text === null) {
     return {
@@ -102,7 +116,7 @@ export async function readConsole(rec: ServerRecord): Promise<ConsoleSnapshot> {
       note:
         job.status === 'completed'
           ? 'Log tidak tersedia (mungkin sudah kedaluwarsa).'
-          : 'Log belum tersedia. GitHub baru menampilkan log setelah runner mulai mengirim.',
+          : 'Log belum tersedia. Biasanya muncul beberapa detik setelah bot mulai jalan.',
     };
   }
 
