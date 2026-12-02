@@ -1,0 +1,314 @@
+'use client';
+
+import React, { useCallback, useEffect, useRef, useState } from 'react';
+import { useRouter } from 'next/navigation';
+import { KeyRound, Trash2 } from 'lucide-react';
+import { apiFetch, errorMessage } from '@/lib/api';
+import { formatDateTime } from '@/lib/format';
+import { confirmDialog, showErrorToast, showSuccessToast } from '@/lib/toast';
+import type { SecretInfo, ServerView } from '@/lib/types';
+import { usePanel } from './panel-shell';
+
+const sectionClass = 'bg-zinc-50 dark:bg-zinc-900/55 border border-zinc-200 dark:border-zinc-800 rounded-lg';
+const inputClass =
+  'w-full h-9 px-3 rounded-md bg-transparent border border-zinc-300 dark:border-zinc-700 text-sm focus:outline-none focus:border-zinc-950 dark:focus:border-zinc-400';
+const labelClass = 'block text-xs font-medium text-zinc-700 dark:text-zinc-300';
+
+type SaveState = 'idle' | 'saving' | 'saved' | 'error';
+
+export default function ServerSettingsTab({ server }: { server: ServerView }) {
+  const router = useRouter();
+  const { upsertServer, removeServer } = usePanel();
+  const base = `/api/servers/${encodeURIComponent(server.id)}`;
+
+  const [name, setName] = useState(server.name);
+  const [repo, setRepo] = useState(server.repo);
+  const [workflow, setWorkflow] = useState(server.workflow);
+  const [ref, setRef] = useState(server.ref);
+  const [saveState, setSaveState] = useState<SaveState>('idle');
+  const [saveError, setSaveError] = useState<string | null>(null);
+  const firstRender = useRef(true);
+  const saved = useRef({ name: server.name, repo: server.repo, workflow: server.workflow, ref: server.ref });
+
+  // simpan otomatis (debounce)
+  useEffect(() => {
+    if (firstRender.current) {
+      firstRender.current = false;
+      return;
+    }
+    const patch: Record<string, string> = {};
+    if (name.trim() !== saved.current.name) patch.name = name.trim();
+    if (repo.trim() !== saved.current.repo) patch.repo = repo.trim();
+    if (workflow.trim() !== saved.current.workflow) patch.workflow = workflow.trim();
+    if (ref.trim() !== saved.current.ref) patch.ref = ref.trim();
+    if (Object.keys(patch).length === 0) return;
+    if (!name.trim() || !repo.trim() || !workflow.trim() || !ref.trim()) return;
+
+    setSaveState('saving');
+    const timer = setTimeout(async () => {
+      try {
+        const res = await apiFetch<{ server: ServerView }>(base, {
+          method: 'PATCH',
+          body: JSON.stringify(patch),
+        });
+        saved.current = {
+          name: res.server.name,
+          repo: res.server.repo,
+          workflow: res.server.workflow,
+          ref: res.server.ref,
+        };
+        upsertServer(res.server);
+        setSaveError(null);
+        setSaveState('saved');
+      } catch (err) {
+        setSaveError(errorMessage(err));
+        setSaveState('error');
+      }
+    }, 800);
+    return () => clearTimeout(timer);
+  }, [name, repo, workflow, ref, base, upsertServer]);
+
+  // secrets
+  const [secrets, setSecrets] = useState<SecretInfo[] | null>(null);
+  const [secretsError, setSecretsError] = useState<string | null>(null);
+  const [secretName, setSecretName] = useState('TOKEN');
+  const [secretValue, setSecretValue] = useState('');
+  const [secretBusy, setSecretBusy] = useState(false);
+
+  const loadSecrets = useCallback(async () => {
+    try {
+      const res = await apiFetch<{ secrets: SecretInfo[] }>(`${base}/secrets`);
+      setSecrets(res.secrets);
+      setSecretsError(null);
+    } catch (err) {
+      setSecrets([]);
+      setSecretsError(errorMessage(err));
+    }
+  }, [base]);
+
+  useEffect(() => {
+    void loadSecrets();
+  }, [loadSecrets]);
+
+  async function addSecret(e: React.FormEvent) {
+    e.preventDefault();
+    setSecretBusy(true);
+    try {
+      await apiFetch(`${base}/secrets`, {
+        method: 'PUT',
+        body: JSON.stringify({ name: secretName, value: secretValue }),
+      });
+      showSuccessToast('Secret disimpan', secretName.toUpperCase());
+      setSecretValue('');
+      await loadSecrets();
+    } catch (err) {
+      showErrorToast('Gagal menyimpan secret', errorMessage(err));
+    } finally {
+      setSecretBusy(false);
+    }
+  }
+
+  async function removeSecret(secret: SecretInfo) {
+    const ok = await confirmDialog({
+      title: `Hapus secret ${secret.name}?`,
+      text: 'Bot yang membaca secret ini akan gagal jalan sampai secret dibuat lagi.',
+      confirmText: 'Hapus',
+      destructive: true,
+    });
+    if (!ok) return;
+    try {
+      await apiFetch(`${base}/secrets`, { method: 'DELETE', body: JSON.stringify({ name: secret.name }) });
+      showSuccessToast('Secret dihapus', secret.name);
+      await loadSecrets();
+    } catch (err) {
+      showErrorToast('Gagal menghapus secret', errorMessage(err));
+    }
+  }
+
+  async function deleteServer() {
+    const ok = await confirmDialog({
+      title: `Hapus ${server.name} dari panel?`,
+      text: 'Hanya entri di panel yang dihapus. Repo, workflow, dan secret di GitHub tetap ada.',
+      confirmText: 'Hapus dari Panel',
+      destructive: true,
+    });
+    if (!ok) return;
+    try {
+      await apiFetch(base, { method: 'DELETE' });
+      removeServer(server.id);
+      showSuccessToast('Server dihapus dari panel');
+      router.replace('/');
+    } catch (err) {
+      showErrorToast('Gagal menghapus', errorMessage(err));
+    }
+  }
+
+  return (
+    <div className="space-y-5 max-w-3xl mx-auto pb-10">
+      <section className={sectionClass}>
+        <div className="px-4 sm:px-5 h-12 flex items-center justify-between border-b border-zinc-200 dark:border-zinc-800">
+          <h2 className="text-xs font-semibold uppercase tracking-wider text-zinc-700 dark:text-zinc-300">Umum</h2>
+          <span
+            className={`text-[11px] font-mono ${
+              saveState === 'error' ? 'text-red-500' : saveState === 'saved' ? 'text-emerald-500' : 'text-zinc-500'
+            }`}
+          >
+            {saveState === 'saving'
+              ? 'Menyimpan...'
+              : saveState === 'saved'
+              ? 'Tersimpan otomatis'
+              : saveState === 'error'
+              ? 'Gagal menyimpan'
+              : 'Simpan otomatis aktif'}
+          </span>
+        </div>
+        <div className="p-4 sm:p-5 space-y-4">
+          <div className="space-y-1.5">
+            <label htmlFor="set-name" className={labelClass}>
+              Nama Server
+            </label>
+            <input id="set-name" value={name} maxLength={60} onChange={(e) => setName(e.target.value)} className={inputClass} />
+          </div>
+          <div className="space-y-1.5">
+            <label htmlFor="set-repo" className={labelClass}>
+              Repo
+            </label>
+            <input
+              id="set-repo"
+              value={repo}
+              onChange={(e) => setRepo(e.target.value)}
+              spellCheck={false}
+              className={`${inputClass} font-mono`}
+            />
+          </div>
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+            <div className="space-y-1.5">
+              <label htmlFor="set-workflow" className={labelClass}>
+                File Workflow
+              </label>
+              <input
+                id="set-workflow"
+                value={workflow}
+                onChange={(e) => setWorkflow(e.target.value)}
+                spellCheck={false}
+                className={`${inputClass} font-mono`}
+              />
+            </div>
+            <div className="space-y-1.5">
+              <label htmlFor="set-ref" className={labelClass}>
+                Branch
+              </label>
+              <input
+                id="set-ref"
+                value={ref}
+                onChange={(e) => setRef(e.target.value)}
+                spellCheck={false}
+                className={`${inputClass} font-mono`}
+              />
+            </div>
+          </div>
+          {saveError && <p className="text-xs text-red-500">{saveError}</p>}
+        </div>
+      </section>
+
+      <section className={sectionClass}>
+        <div className="px-4 sm:px-5 h-12 flex items-center border-b border-zinc-200 dark:border-zinc-800">
+          <h2 className="text-xs font-semibold uppercase tracking-wider text-zinc-700 dark:text-zinc-300">
+            Secrets (Environment Bot)
+          </h2>
+        </div>
+        <div className="p-4 sm:p-5 space-y-4">
+          <p className="text-xs leading-relaxed text-zinc-500">
+            Secret dienkripsi sebelum dikirim ke GitHub dan tidak bisa dibaca lagi. Workflow bawaan membaca secret{' '}
+            <span className="font-mono">TOKEN</span> sebagai environment <span className="font-mono">TOKEN</span>.
+          </p>
+
+          {secretsError ? (
+            <div className="text-xs text-red-500">{secretsError}</div>
+          ) : secrets === null ? (
+            <div className="text-xs text-zinc-500">Memuat...</div>
+          ) : secrets.length === 0 ? (
+            <div className="py-4 text-center text-xs text-zinc-500 rounded border border-dashed border-zinc-300 dark:border-zinc-800">
+              Belum ada secret.
+            </div>
+          ) : (
+            <ul className="rounded border border-zinc-200 dark:border-zinc-800 divide-y divide-zinc-200 dark:divide-zinc-800">
+              {secrets.map((s) => (
+                <li key={s.name} className="h-11 px-3 flex items-center gap-3 text-xs">
+                  <KeyRound className="w-3.5 h-3.5 text-zinc-500 shrink-0" />
+                  <span className="font-mono font-medium flex-1 truncate">{s.name}</span>
+                  <span className="text-[11px] text-zinc-500 hidden sm:inline">{formatDateTime(s.updatedAt)}</span>
+                  <button
+                    type="button"
+                    onClick={() => void removeSecret(s)}
+                    aria-label={`Hapus ${s.name}`}
+                    className="w-7 h-7 rounded flex items-center justify-center text-zinc-500 hover:text-red-500 hover:bg-red-500/10 cursor-pointer"
+                  >
+                    <Trash2 className="w-3.5 h-3.5" />
+                  </button>
+                </li>
+              ))}
+            </ul>
+          )}
+
+          <form onSubmit={addSecret} className="grid grid-cols-1 sm:grid-cols-[180px_1fr_auto] gap-2 items-end">
+            <div className="space-y-1.5">
+              <label htmlFor="sec-name" className={labelClass}>
+                Nama
+              </label>
+              <input
+                id="sec-name"
+                value={secretName}
+                onChange={(e) => setSecretName(e.target.value)}
+                required
+                spellCheck={false}
+                className={`${inputClass} font-mono uppercase`}
+              />
+            </div>
+            <div className="space-y-1.5">
+              <label htmlFor="sec-value" className={labelClass}>
+                Nilai
+              </label>
+              <input
+                id="sec-value"
+                type="password"
+                value={secretValue}
+                onChange={(e) => setSecretValue(e.target.value)}
+                required
+                autoComplete="off"
+                placeholder="nilai rahasia"
+                className={`${inputClass} font-mono`}
+              />
+            </div>
+            <button
+              type="submit"
+              disabled={secretBusy}
+              className="h-9 px-4 rounded-md bg-zinc-900 dark:bg-zinc-100 text-white dark:text-zinc-900 text-xs font-medium disabled:opacity-50 cursor-pointer"
+            >
+              {secretBusy ? 'Menyimpan...' : 'Simpan Secret'}
+            </button>
+          </form>
+        </div>
+      </section>
+
+      <section className="border border-red-500/30 rounded-lg bg-red-500/[0.04]">
+        <div className="px-4 sm:px-5 h-12 flex items-center border-b border-red-500/20">
+          <h2 className="text-xs font-semibold uppercase tracking-wider text-red-500">Zona Bahaya</h2>
+        </div>
+        <div className="p-4 sm:p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <p className="text-xs leading-relaxed text-zinc-500 max-w-md">
+            Hapus server dari panel. Repo dan workflow di GitHub tidak ikut terhapus.
+          </p>
+          <button
+            type="button"
+            onClick={deleteServer}
+            className="h-8 px-4 rounded bg-red-600 hover:bg-red-700 text-white text-xs font-medium inline-flex items-center gap-1.5 cursor-pointer shrink-0"
+          >
+            <Trash2 className="w-3.5 h-3.5" />
+            <span>Hapus dari Panel</span>
+          </button>
+        </div>
+      </section>
+    </div>
+  );
+}
