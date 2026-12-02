@@ -409,6 +409,39 @@ export async function commitFiles(
   return { commit: commit.sha };
 }
 
+// ---------- self-hosted runner ----------
+
+export interface RunnerInfo {
+  id: number;
+  name: string;
+  status: string;
+  busy: boolean;
+  os: string;
+  labels: string[];
+}
+
+export async function listRunners(repo: string): Promise<RunnerInfo[]> {
+  const data = await gh<{
+    runners: { id: number; name: string; status: string; busy: boolean; os: string; labels: { name: string }[] }[];
+  }>(`/repos/${repo}/actions/runners?per_page=30`);
+  return (data.runners ?? []).map((r) => ({
+    id: r.id,
+    name: r.name,
+    status: r.status,
+    busy: r.busy,
+    os: r.os,
+    labels: (r.labels ?? []).map((l) => l.name),
+  }));
+}
+
+export async function createRunnerToken(repo: string): Promise<{ token: string; expiresAt: string }> {
+  const data = await gh<{ token: string; expires_at: string }>(
+    `/repos/${repo}/actions/runners/registration-token`,
+    { method: 'POST' }
+  );
+  return { token: data.token, expiresAt: data.expires_at };
+}
+
 // ---------- secrets ----------
 
 export async function listSecrets(repo: string): Promise<{ name: string; updatedAt: string }[]> {

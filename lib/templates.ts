@@ -227,3 +227,30 @@ client.login(process.env.TOKEN);
 export function templateFiles(runtime: TemplateRuntime): TemplateFile[] {
   return runtime === 'python' ? PYTHON_FILES : NODE_FILES;
 }
+
+// ---------- workflow untuk komputer sendiri (self-hosted runner) ----------
+
+export type RunTarget = 'github' | 'local';
+
+/**
+ * Isi file workflow. `local` = job jalan di komputer sendiri (runner self-hosted):
+ * tanpa batas 6 jam, shell bash (Git Bash di Windows), dan nyalakan ulang pakai curl (tanpa gh).
+ */
+export function workflowYaml(runtime: TemplateRuntime, target: RunTarget = 'github', fileName = 'vps.yml'): string {
+  const base = templateFiles(runtime).find((f) => f.path === '.github/workflows/vps.yml')?.content ?? '';
+  let out = base;
+  if (target === 'local') {
+    const curl =
+      'curl -fsS -X POST -H "Authorization: Bearer $GH_TOKEN" -H "Accept: application/vnd.github+json" ' +
+      '"https://api.github.com/repos/$GITHUB_REPOSITORY/actions/workflows/vps.yml/dispatches" ' +
+      `-d '{"ref":"'"$GITHUB_REF_NAME"'"}'`;
+    out = out
+      .replace('runs-on: ubuntu-latest', () => 'runs-on: self-hosted')
+      .replace('timeout-minutes: 350', () => 'timeout-minutes: 7200')
+      .replace('\njobs:\n', () => '\ndefaults:\n  run:\n    shell: bash\n\njobs:\n')
+      .replace('timeout 345m', () => 'timeout 7000m')
+      .replace(/gh workflow run vps\.yml --ref "\$\{\{ github\.ref_name \}\}"/, () => curl);
+  }
+  if (fileName !== 'vps.yml') out = out.split('vps.yml').join(fileName);
+  return out;
+}

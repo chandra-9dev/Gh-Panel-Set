@@ -15,6 +15,22 @@ lalu repo dan GitHub Actions milik user itu jadi **server-nya**. Panel bukan VPS
 - **Kelola User** (admin): lihat user, blokir, hapus.
 - Tema Light / Dark / System, tampilan HP.
 
+## 0. Jalankan di komputer sendiri (tanpa hosting)
+
+Butuh **Node.js 20+** (https://nodejs.org). Satu klik:
+
+| Sistem | Cara |
+| :-- | :-- |
+| Windows | klik dua kali `run-local.bat` |
+| macOS / Linux | `./run-local.sh` |
+| Semua | `npm run local` |
+
+Skrip otomatis: buat `.env`, isi `SESSION_SECRET`, tanya **Client ID** dan **Client Secret**, `npm install`, build, lalu jalan di **http://localhost:3000**.
+
+OAuth App untuk lokal: Homepage `http://localhost:3000`, Callback `http://localhost:3000/api/auth/github/callback`.
+
+Opsi: `--port 4000` ganti port, `--rebuild` build ulang setelah kode berubah, `--reinstall` pasang ulang paket, `--dev` mode dev. Data (login user) tersimpan di folder `data/`. Panel hanya bisa dibuka dari komputer itu (127.0.0.1). Pesan `next start ... standalone` saat start aman diabaikan.
+
 ## 1. Buat GitHub OAuth App (sekali, oleh pemilik panel)
 
 GitHub > Settings > Developer settings > OAuth Apps > **New OAuth App**
@@ -131,3 +147,11 @@ mock/                 mock GitHub API untuk tes
 
 ## Log langsung di Console
 Workflow template menyalin output bot ke branch `ghpanel-logs` (satu commit, ditimpa tiap 8 detik). Panel membaca file `console.log` di branch itu selama bot jalan. Setelah job selesai, panel pakai log penuh dari GitHub. Secret `TOKEN` disensor (`***`) sebelum dikirim. Repo public: isi branch itu bisa dibaca siapa saja, jangan cetak data rahasia. Template lengkap ada di `workflow-templates/` (`vps-python.yml`, `vps-nodejs.yml`) untuk server lama.
+
+## Jalankan bot di komputer sendiri (runner self-hosted)
+Panel tetap di Wispbyte. Yang pindah ke komputermu adalah **bot-nya**: job GitHub Actions jalan di runner di komputermu, tanpa batas 6 jam.
+1. Panel > server > **Pengaturan > Jalankan di Komputer Sendiri**.
+2. **Pasang runner baru**: pilih OS, salin perintah, jalankan di komputer (PowerShell di Windows). Biarkan `run` tetap jalan.
+3. **Pakai komputer sendiri**: mengganti workflow ke `runs-on: self-hosted`. **Kembali ke GitHub** untuk balik.
+4. Klik Start. Komputer mati = bot berhenti.
+Windows butuh Git for Windows. Pakai repo private. Workflow manual ada di `workflow-templates/*-local.yml`.
