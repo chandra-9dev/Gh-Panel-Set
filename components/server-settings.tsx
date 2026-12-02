@@ -8,6 +8,7 @@ import { formatDateTime } from '@/lib/format';
 import { confirmDialog, showErrorToast, showSuccessToast } from '@/lib/toast';
 import type { SecretInfo, ServerView } from '@/lib/types';
 import { usePanel } from './panel-shell';
+import ServerAgentCard from './server-agent';
 import ServerRunnerCard from './server-runner';
 
 const sectionClass = 'bg-zinc-50 dark:bg-zinc-900/55 border border-zinc-200 dark:border-zinc-800 rounded-lg';
@@ -328,7 +329,9 @@ export default function ServerSettingsTab({ server }: { server: ServerView }) {
         </div>
       </section>
 
-      <ServerRunnerCard server={server} />
+      <ServerAgentCard server={server} />
+
+      {server.mode !== 'agent' && <ServerRunnerCard server={server} />}
 
       <section className={sectionClass}>
         <div className="px-4 sm:px-5 h-12 flex items-center border-b border-zinc-200 dark:border-zinc-800">

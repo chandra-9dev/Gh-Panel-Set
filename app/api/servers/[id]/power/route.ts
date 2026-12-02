@@ -8,6 +8,7 @@ import {
   invalidateRepo,
   listWorkflowRuns,
 } from '@/lib/github';
+import { agentOnline, agentStatus, enqueue, resetLog } from '@/lib/agents';
 import { requireServer } from '@/lib/servers';
 import { isActiveRun } from '@/lib/status';
 import { buildServerView } from '@/lib/views';
@@ -25,6 +26,27 @@ export async function POST(req: NextRequest, ctx: Ctx) {
     const action = body.action;
     if (action !== 'start' && action !== 'restart' && action !== 'stop' && action !== 'kill') {
       throw new HttpError(400, 'Aksi tidak dikenal.');
+    }
+
+    if (rec.mode === 'agent') {
+      if (!agentOnline(rec.id)) {
+        throw new HttpError(409, 'Agent belum tersambung. Jalankan agent di komputermu (Pengaturan > Agent Komputer Sendiri).');
+      }
+      const state = agentStatus(rec.id);
+      const running = state === 'running' || state === 'starting';
+      const launch = { repo: rec.repo, ref: rec.ref, startCmd: rec.startCmd || null };
+      if (action === 'start') {
+        if (running) throw new HttpError(409, 'Server sudah berjalan atau sedang dimulai.');
+        resetLog(rec.id);
+        enqueue(rec.id, { type: 'start', ...launch });
+      } else if (action === 'restart') {
+        resetLog(rec.id);
+        enqueue(rec.id, { type: 'restart', ...launch });
+      } else {
+        if (!running) throw new HttpError(409, 'Server tidak sedang berjalan.');
+        enqueue(rec.id, { type: action });
+      }
+      return { ok: true, server: await buildServerView(rec) };
     }
 
     invalidateRepo(rec.repo);

@@ -1,3 +1,4 @@
+import { agentInfo, agentRuns, agentStatus, agentUptime, readAgentConsole } from './agents';
 import type { ServerRecord } from './db';
 import { getRepo, listWorkflowRuns, listRunJobs, getJobLogs, getLiveLog } from './github';
 import { deriveStatus, isActiveRun, JOB_LIMIT_SECONDS } from './status';
@@ -29,7 +30,28 @@ export async function buildServerView(rec: ServerRecord): Promise<ServerView> {
     uptimeSeconds: 0,
     remainingSeconds: null,
     error: null,
+    mode: rec.mode === 'agent' ? 'agent' : 'actions',
+    agent: null,
   };
+
+  if (rec.mode === 'agent') {
+    const runs = agentRuns(rec);
+    base.agent = agentInfo(rec);
+    base.runs = runs;
+    base.run = runs[0] ?? null;
+    base.status = agentStatus(rec.id);
+    base.uptimeSeconds = agentUptime(rec.id);
+    try {
+      const repo = await getRepo(rec.repo);
+      base.runtime = runtimeFromLanguage(repo.language);
+      base.language = repo.language;
+      base.isPrivate = repo.isPrivate;
+      base.repoUrl = repo.htmlUrl;
+    } catch (err) {
+      base.error = err instanceof Error ? err.message : 'Gagal membaca repo.';
+    }
+    return base;
+  }
 
   const [repoRes, runsRes] = await Promise.allSettled([
     getRepo(rec.repo),
@@ -68,7 +90,11 @@ export async function buildServerView(rec: ServerRecord): Promise<ServerView> {
 
 const MAX_LINES = 2000;
 
-export async function readConsole(rec: ServerRecord): Promise<ConsoleSnapshot> {
+export async function readConsole(
+  rec: ServerRecord,
+  agentQuery?: { after: number | null; gen: number | null }
+): Promise<ConsoleSnapshot> {
+  if (rec.mode === 'agent') return readAgentConsole(rec, agentQuery?.after ?? null, agentQuery?.gen ?? null);
   const runs = await listWorkflowRuns(rec.repo, rec.workflow, 10);
   const run: RunSummary | null = runs[0] ?? null;
   const status = deriveStatus(run);

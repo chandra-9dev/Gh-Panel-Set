@@ -1,0 +1,458 @@
+#!/usr/bin/env node
+// ghpanel agent. Jalan di komputermu, sambung KELUAR ke panel (tanpa buka port).
+// Panel kirim Start / Stop / Kill / Restart / stdin. Agent kirim balik log dan status.
+// Butuh Node.js 18+, tanpa paket tambahan. Git perlu terpasang untuk ambil kode repo.
+//
+// Pakai:
+//   node agent.mjs --panel https://alamat-panel --token <token dari Pengaturan>
+// Opsi:
+//   --dir <folder>       folder bot (default ./bot)
+//   --env <file>         file KEY=VALUE untuk bot, mis. TOKEN=... (default ./agent.env)
+//   --gh-token <token>   token GitHub untuk clone repo private (atau GH_TOKEN di agent.env)
+//   --no-sync            jangan git clone/pull, pakai isi folder apa adanya
+import { spawn, spawnSync } from 'node:child_process';
+import crypto from 'node:crypto';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+
+const VERSION = '1.0.0';
+const isWin = process.platform === 'win32';
+
+// ---------- argumen ----------
+const argv = process.argv.slice(2);
+const flag = (n) => argv.includes(`--${n}`);
+const opt = (n) => {
+  const i = argv.indexOf(`--${n}`);
+  return i >= 0 && argv[i + 1] && !argv[i + 1].startsWith('--') ? argv[i + 1] : undefined;
+};
+
+if (flag('help') || flag('h')) {
+  console.log('node agent.mjs --panel <url> --token <token> [--dir ./bot] [--env ./agent.env] [--gh-token <t>] [--no-sync]');
+  process.exit(0);
+}
+if (Number(process.versions.node.split('.')[0]) < 18) {
+  console.error('Butuh Node.js 18 atau lebih baru: https://nodejs.org');
+  process.exit(1);
+}
+
+const panel = (opt('panel') || process.env.GHPANEL_URL || '').replace(/\/+$/, '');
+const token = opt('token') || process.env.GHPANEL_TOKEN || '';
+if (!/^https?:\/\//.test(panel) || !token) {
+  console.error('Isi --panel <alamat panel> dan --token <token agent>. Lihat Pengaturan > Agent Komputer Sendiri di panel.');
+  process.exit(1);
+}
+if (!/^https:\/\//.test(panel) && !/^http:\/\/(localhost|127\.0\.0\.1)(:|\/|$)/.test(panel)) {
+  console.warn('PERINGATAN: panel tidak pakai https. Token agent lewat jaringan tanpa enkripsi.');
+}
+
+const dir = path.resolve(opt('dir') || './bot');
+const envFile = path.resolve(opt('env') || './agent.env');
+const noSync = flag('no-sync');
+
+function readEnvFile() {
+  const out = {};
+  try {
+    for (const line of fs.readFileSync(envFile, 'utf8').split(/\r?\n/)) {
+      const m = line.match(/^\s*([A-Za-z_][A-Za-z0-9_]*)\s*=\s*(.*)\s*$/);
+      if (!m || line.trim().startsWith('#')) continue;
+      let v = m[2];
+      if ((v.startsWith('"') && v.endsWith('"')) || (v.startsWith("'") && v.endsWith("'"))) v = v.slice(1, -1);
+      out[m[1]] = v;
+    }
+  } catch {
+    // tidak ada file env, tidak apa-apa
+  }
+  return out;
+}
+
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+
+// ---------- kirim ke panel ----------
+class AuthError extends Error {}
+
+async function api(pathname, body, timeoutMs) {
+  const res = await fetch(panel + pathname, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json', authorization: `Bearer ${token}` },
+    body: JSON.stringify(body),
+    signal: AbortSignal.timeout(timeoutMs),
+  });
+  if (res.status === 401) throw new AuthError('Token agent ditolak panel.');
+  if (!res.ok) throw new Error(`HTTP ${res.status}`);
+  return res.json();
+}
+
+const hostInfo = { host: os.hostname(), platform: `${os.platform()} ${os.arch()}`, version: VERSION };
+
+let status = 'offline'; // offline | starting | running | error
+let statusDirty = false;
+const pending = [];
+const runEvents = [];
+let flushTimer = null;
+let flushing = false;
+let quit = false;
+
+function setStatus(s) {
+  if (status === s) return;
+  status = s;
+  statusDirty = true;
+  schedule(0);
+}
+
+function schedule(ms = 250) {
+  if (flushTimer || quit) return;
+  flushTimer = setTimeout(() => {
+    flushTimer = null;
+    void flush();
+  }, ms);
+}
+
+function emit(line) {
+  const i = line.lastIndexOf('\r');
+  if (i >= 0 && i < line.length - 1) line = line.slice(i + 1); // bar progres: ambil keadaan terakhir
+  pending.push(line.length > 2000 ? `${line.slice(0, 2000)}…` : line);
+  if (pending.length > 5000) pending.splice(0, pending.length - 5000);
+  schedule();
+}
+
+function note(msg) {
+  console.log(`[agent] ${msg}`);
+  emit(`[Agent]: ${msg}`);
+}
+
+async function flush() {
+  if (flushing) return schedule();
+  if (!pending.length && !runEvents.length && !statusDirty) return;
+  flushing = true;
+  const lines = pending.splice(0, 200);
+  const run = runEvents.shift();
+  const wasDirty = statusDirty;
+  statusDirty = false;
+  try {
+    await api('/api/agent/log', { lines, status, run, ...hostInfo }, 10_000);
+  } catch (err) {
+    pending.unshift(...lines);
+    if (run) runEvents.unshift(run);
+    statusDirty = wasDirty || true;
+    if (err instanceof AuthError) fatal(err.message);
+    flushing = false;
+    return schedule(2000);
+  }
+  flushing = false;
+  if (pending.length || runEvents.length) schedule(50);
+}
+
+function fatal(msg) {
+  console.error(`\nGAGAL: ${msg} Buat token baru di panel (Pengaturan > Agent Komputer Sendiri).`);
+  process.exit(1);
+}
+
+// ---------- jalankan proses ----------
+const chunkBuf = { out: '', err: '' };
+const chunkTimer = { out: null, err: null };
+
+function feed(key, text) {
+  clearTimeout(chunkTimer[key]);
+  chunkBuf[key] += text;
+  const parts = chunkBuf[key].split(/\r?\n/);
+  chunkBuf[key] = parts.pop() ?? '';
+  for (const p of parts) emit(p);
+  if (chunkBuf[key]) {
+    // prompt tanpa baris baru (mis. "Nama: ") tetap tampil
+    chunkTimer[key] = setTimeout(() => {
+      if (chunkBuf[key]) emit(chunkBuf[key]);
+      chunkBuf[key] = '';
+    }, 400);
+  }
+}
+
+function killTree(child, signal) {
+  if (!child || child.exitCode !== null || !child.pid) return;
+  try {
+    if (isWin) spawnSync('taskkill', ['/pid', String(child.pid), '/T', '/F'], { stdio: 'ignore' });
+    else process.kill(-child.pid, signal);
+  } catch {
+    try {
+      child.kill(signal);
+    } catch {
+      // sudah mati
+    }
+  }
+}
+
+let job = null; // { child, stopping, done }
+
+/** Jalankan satu perintah, alirkan output ke log. Return kode keluar. */
+function runLogged(command, args, { cwd, env, shell, stdin }) {
+  return new Promise((resolve) => {
+    let child;
+    try {
+      child = spawn(command, args, {
+        cwd,
+        env,
+        shell,
+        detached: !isWin,
+        windowsHide: true,
+        stdio: [stdin ? 'pipe' : 'ignore', 'pipe', 'pipe'],
+      });
+    } catch (err) {
+      emit(`Gagal menjalankan: ${err.message}`);
+      return resolve(1);
+    }
+    if (job) job.child = child;
+    child.stdout.setEncoding('utf8');
+    child.stderr.setEncoding('utf8');
+    child.stdout.on('data', (d) => feed('out', d));
+    child.stderr.on('data', (d) => feed('err', d));
+    if (child.stdin) child.stdin.on('error', () => undefined);
+    child.on('error', (err) => {
+      emit(`Gagal menjalankan: ${err.message}`);
+      resolve(1);
+    });
+    child.on('close', (code, signal) => {
+      for (const k of ['out', 'err']) {
+        clearTimeout(chunkTimer[k]);
+        if (chunkBuf[k]) emit(chunkBuf[k]);
+        chunkBuf[k] = '';
+      }
+      resolve(code ?? (signal ? 143 : 1));
+    });
+  });
+}
+
+function hasCmd(cmd, args = ['--version']) {
+  try {
+    return spawnSync(cmd, args, { stdio: 'ignore', shell: isWin }).status === 0;
+  } catch {
+    return false;
+  }
+}
+
+function pythonCmd() {
+  return (isWin ? ['python', 'py'] : ['python3', 'python']).find((c) => hasCmd(c)) ?? null;
+}
+
+const venvBin = () => path.join(dir, '.venv', isWin ? 'Scripts' : 'bin');
+
+function botEnv() {
+  const env = { ...process.env, ...readEnvFile(), PYTHONUNBUFFERED: '1' };
+  delete env.GHPANEL_TOKEN; // token agent tidak boleh bocor ke bot
+  if (fs.existsSync(venvBin())) {
+    env.PATH = `${venvBin()}${path.delimiter}${env.PATH ?? ''}`;
+    env.VIRTUAL_ENV = path.join(dir, '.venv');
+  }
+  return env;
+}
+
+async function syncRepo(cmd) {
+  if (noSync) return note('Sinkron repo dilewati (--no-sync).');
+  const gh = opt('gh-token') || readEnvFile().GH_TOKEN || process.env.GH_TOKEN || '';
+  const auth = gh ? ['-c', `http.extraheader=AUTHORIZATION: basic ${Buffer.from(`x-access-token:${gh}`).toString('base64')}`] : [];
+  const env = { ...process.env, GIT_TERMINAL_PROMPT: '0' };
+  const url = `https://github.com/${cmd.repo}.git`;
+  const hasFiles = fs.existsSync(dir) && fs.readdirSync(dir).length > 0;
+
+  if (!hasCmd('git')) {
+    if (hasFiles) return note('git tidak ada, pakai file yang sudah ada di folder bot.');
+    throw new Error('git belum terpasang. Pasang git dulu: https://git-scm.com');
+  }
+
+  if (fs.existsSync(path.join(dir, '.git'))) {
+    note(`Ambil update repo ${cmd.repo} (${cmd.ref})...`);
+    const code = await runLogged('git', [...auth, 'pull', '--ff-only', 'origin', cmd.ref], { cwd: dir, env, shell: false });
+    if (code !== 0 && !job.stopping) note('git pull gagal, pakai file yang sudah ada di folder bot.');
+    return;
+  }
+  if (hasFiles) return note('Folder bot berisi file tanpa .git, sinkron repo dilewati.');
+
+  note(`Clone repo ${cmd.repo} (${cmd.ref})...`);
+  fs.mkdirSync(path.dirname(dir), { recursive: true });
+  const code = await runLogged('git', [...auth, 'clone', '--branch', cmd.ref, url, dir], { cwd: path.dirname(dir), env, shell: false });
+  if (code !== 0) {
+    throw new Error('git clone gagal. Repo private? Isi GH_TOKEN di agent.env (token GitHub dengan akses repo) atau pakai --gh-token.');
+  }
+}
+
+async function installDeps() {
+  const env = botEnv();
+  const pkg = path.join(dir, 'package.json');
+  if (fs.existsSync(pkg)) {
+    const nm = path.join(dir, 'node_modules');
+    const stale = !fs.existsSync(nm) || fs.statSync(pkg).mtimeMs > fs.statSync(nm).mtimeMs;
+    if (stale) {
+      note('npm install...');
+      const code = await runLogged('npm install --no-audit --no-fund', [], { cwd: dir, env, shell: true });
+      if (job.stopping) return;
+      if (code !== 0) throw new Error('npm install gagal.');
+    }
+  }
+  const req = path.join(dir, 'requirements.txt');
+  if (fs.existsSync(req)) {
+    const hash = crypto.createHash('sha1').update(fs.readFileSync(req)).digest('hex');
+    const mark = path.join(dir, '.venv', '.ghpanel-req');
+    if (!fs.existsSync(mark) || fs.readFileSync(mark, 'utf8') !== hash) {
+      const py = pythonCmd();
+      if (!py) throw new Error('Python belum terpasang: https://python.org');
+      if (!fs.existsSync(venvBin())) {
+        note('Membuat virtualenv .venv...');
+        const c = await runLogged(`${py} -m venv .venv`, [], { cwd: dir, env, shell: true });
+        if (job.stopping) return;
+        if (c !== 0) throw new Error('Gagal membuat virtualenv.');
+      }
+      note('pip install -r requirements.txt...');
+      const code = await runLogged('python -m pip install -r requirements.txt', [], { cwd: dir, env: botEnv(), shell: true });
+      if (job.stopping) return;
+      if (code !== 0) throw new Error('pip install gagal.');
+      fs.writeFileSync(mark, hash);
+    }
+  }
+}
+
+function detectCommand() {
+  const pkg = path.join(dir, 'package.json');
+  if (fs.existsSync(pkg)) {
+    try {
+      if (JSON.parse(fs.readFileSync(pkg, 'utf8')).scripts?.start) return 'npm start';
+    } catch {
+      // package.json rusak, lanjut cari file
+    }
+  }
+  for (const f of ['index.js', 'main.js', 'bot.js', 'app.js']) if (fs.existsSync(path.join(dir, f))) return `node ${f}`;
+  for (const f of ['main.py', 'bot.py', 'app.py', 'index.py', 'run.py']) if (fs.existsSync(path.join(dir, f))) return `python ${f}`;
+  return null;
+}
+
+/** Di Linux/macOS biasanya hanya ada python3. */
+function fixPython(command) {
+  if (!/^python(\s|$)/.test(command) || fs.existsSync(venvBin()) || hasCmd('python')) return command;
+  return hasCmd('python3') ? command.replace(/^python/, 'python3') : command;
+}
+
+function launch(cmd) {
+  if (job) {
+    note('Server sudah berjalan.');
+    return job.done;
+  }
+  const me = { child: null, stopping: false, done: null };
+  job = me;
+  me.done = (async () => {
+    let code = null;
+    let error = null;
+    setStatus('starting');
+    runEvents.push({ phase: 'start' });
+    try {
+      fs.mkdirSync(dir, { recursive: true });
+      await syncRepo(cmd);
+      if (!me.stopping) await installDeps();
+      if (!me.stopping) {
+        const command = fixPython(cmd.startCmd || detectCommand() || '');
+        if (!command) {
+          throw new Error('File bot tidak ketemu (index.js, main.js, bot.js, app.js, main.py, bot.py, ...). Upload file bot atau isi Startup Command.');
+        }
+        note(`Menjalankan: ${command}`);
+        setStatus('running');
+        code = await runLogged(command, [], { cwd: dir, env: botEnv(), shell: true, stdin: true });
+        note(me.stopping ? 'Proses dihentikan.' : `Proses berhenti (kode ${code}).`);
+      }
+    } catch (err) {
+      error = err;
+      note(`ERROR: ${err.message}`);
+    }
+    const stopped = me.stopping;
+    runEvents.push({ phase: 'end', code, stopped });
+    setStatus(stopped || (!error && code === 0) ? 'offline' : 'error');
+    job = null;
+  })();
+  return me.done;
+}
+
+function stopJob(signal) {
+  if (!job) return note('Tidak ada proses yang jalan.');
+  job.stopping = true;
+  const me = job;
+  killTree(me.child, signal);
+  if (signal !== 'SIGKILL') {
+    setTimeout(() => {
+      if (job === me) killTree(me.child, 'SIGKILL');
+    }, 10_000).unref();
+  }
+}
+
+async function handle(cmd) {
+  switch (cmd.type) {
+    case 'start':
+      void launch(cmd);
+      break;
+    case 'stop':
+      stopJob('SIGTERM');
+      break;
+    case 'kill':
+      stopJob('SIGKILL');
+      break;
+    case 'restart':
+      if (job) {
+        const done = job.done;
+        stopJob('SIGTERM');
+        await Promise.race([done, sleep(12_000)]);
+      }
+      void launch(cmd);
+      break;
+    case 'stdin':
+      if (job?.child?.stdin?.writable && status === 'running' && typeof cmd.data === 'string') job.child.stdin.write(cmd.data);
+      else note('Tidak ada proses yang menerima input.');
+      break;
+    default:
+      break;
+  }
+}
+
+// ---------- loop utama ----------
+async function pollLoop() {
+  let wait = 0;
+  let wasUp = false;
+  while (!quit) {
+    try {
+      const res = await api('/api/agent/poll', { status, ...hostInfo }, 35_000);
+      if (!wasUp) {
+        wasUp = true;
+        console.log('Tersambung ke panel. Menunggu perintah...');
+      }
+      wait = 0;
+      for (const cmd of res.commands ?? []) await handle(cmd);
+    } catch (err) {
+      if (err instanceof AuthError) fatal(err.message);
+      if (wasUp) console.log(`Putus dari panel (${err.message}). Mencoba lagi...`);
+      wasUp = false;
+      wait = Math.min(15_000, wait ? wait * 2 : 1000);
+      await sleep(wait);
+    }
+  }
+}
+
+async function shutdown() {
+  if (quit) return;
+  quit = true;
+  console.log('\nBerhenti...');
+  if (job) {
+    stopJob('SIGTERM');
+    await Promise.race([job?.done, sleep(8000)]);
+  }
+  status = 'offline';
+  try {
+    await api('/api/agent/log', { lines: ['[Agent]: Agent dimatikan.'], status: 'offline', ...hostInfo }, 4000);
+  } catch {
+    // panel tidak terjangkau, abaikan
+  }
+  process.exit(0);
+}
+
+process.on('SIGINT', () => void shutdown());
+process.on('SIGTERM', () => void shutdown());
+process.on('unhandledRejection', (err) => console.error('[agent] error:', err));
+
+console.log(`ghpanel agent v${VERSION}`);
+console.log(`Panel     : ${panel}`);
+console.log(`Folder bot: ${dir}`);
+console.log(`File env  : ${envFile}${fs.existsSync(envFile) ? '' : ' (belum ada)'}`);
+void pollLoop();

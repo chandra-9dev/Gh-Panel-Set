@@ -432,7 +432,7 @@ export default function PanelShell({
           onCreated={(created) => {
             upsertServer(created);
             setCreateOpen(false);
-            router.push(`/server/${encodeURIComponent(created.id)}`);
+            router.push(`/server/${encodeURIComponent(created.id)}${created.mode === 'agent' ? '/settings' : ''}`);
           }}
         />
         <Toaster />

@@ -12,6 +12,10 @@ export interface ServerRecord {
   ref: string;
   /** Perintah jalan (disalin dari secret START_CMD supaya bisa ditampilkan). */
   startCmd?: string;
+  /** 'agent' = jalan di komputer sendiri lewat agent (stdin tersedia). Kosong = GitHub Actions. */
+  mode?: 'actions' | 'agent';
+  /** Token agent, dienkripsi (kunci dari SESSION_SECRET). */
+  agentTokenEnc?: string;
   createdAt: string;
 }
 
@@ -87,6 +91,10 @@ export async function getServerRecord(id: string, ownerId: string): Promise<Serv
   return (await read()).servers.find((s) => s.id === id && s.ownerId === ownerId) ?? null;
 }
 
+export async function findServerById(id: string): Promise<ServerRecord | null> {
+  return (await read()).servers.find((s) => s.id === id) ?? null;
+}
+
 export function addServer(input: Omit<ServerRecord, 'id' | 'createdAt'>): Promise<ServerRecord> {
   return mutate((db) => {
     const record: ServerRecord = { id: newId(input.name), createdAt: new Date().toISOString(), ...input };
@@ -98,7 +106,7 @@ export function addServer(input: Omit<ServerRecord, 'id' | 'createdAt'>): Promis
 export function updateServer(
   id: string,
   ownerId: string,
-  patch: Partial<Pick<ServerRecord, 'name' | 'repo' | 'workflow' | 'ref' | 'startCmd'>>
+  patch: Partial<Pick<ServerRecord, 'name' | 'repo' | 'workflow' | 'ref' | 'startCmd' | 'mode' | 'agentTokenEnc'>>
 ): Promise<ServerRecord | null> {
   return mutate((db) => {
     const idx = db.servers.findIndex((s) => s.id === id && s.ownerId === ownerId);

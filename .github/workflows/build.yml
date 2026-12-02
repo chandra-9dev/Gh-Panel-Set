@@ -16,6 +16,9 @@ jobs:
           cache: npm
       - run: npm ci
       - run: npm run pack
+        env:
+          # Alamat unduh agent yang ditampilkan panel (Pengaturan > Agent Komputer Sendiri)
+          NEXT_PUBLIC_AGENT_URL: https://github.com/${{ github.repository }}/releases/latest/download/agent.mjs
       - name: Arsip dist
         run: |
           tar -czf ghpanel-wispbyte.tar.gz -C dist .
@@ -26,11 +29,14 @@ jobs:
           path: |
             ghpanel-wispbyte.tar.gz
             ghpanel-wispbyte.zip
+            public/agent.mjs
       - name: Release
         uses: softprops/action-gh-release@v2
         with:
           tag_name: dist-${{ github.run_number }}
           name: Wispbyte build ${{ github.run_number }}
+          make_latest: true
           files: |
             ghpanel-wispbyte.tar.gz
             ghpanel-wispbyte.zip
+            public/agent.mjs

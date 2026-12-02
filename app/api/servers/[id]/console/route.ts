@@ -12,6 +12,11 @@ export async function GET(req: NextRequest, ctx: Ctx) {
   return handle(req, async () => {
     const { id } = await ctx.params;
     const rec = await requireServer(id);
-    return readConsole(rec);
+    const q = req.nextUrl.searchParams;
+    const num = (k: string) => {
+      const v = q.get(k);
+      return v !== null && /^\d{1,12}$/.test(v) ? Number(v) : null;
+    };
+    return readConsole(rec, { after: num('after'), gen: num('gen') });
   });
 }

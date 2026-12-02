@@ -76,6 +76,11 @@ export default function ServerConsoleTab({ server }: { server: ServerView }) {
   const terminalRef = useRef<HTMLDivElement>(null);
   const fetchNowRef = useRef<() => void>(() => undefined);
   const statusRef = useRef<ServerStatus>(server.status);
+  const isAgent = server.mode === 'agent';
+  const cursorRef = useRef<{ after: number | null; gen: number | null }>({ after: null, gen: null });
+  const [input, setInput] = useState('');
+  const [sending, setSending] = useState(false);
+  const historyRef = useRef<{ items: string[]; idx: number }>({ items: [], idx: 0 });
 
   const status: ServerStatus = power ? (power === 'stop' || power === 'kill' ? 'offline' : 'starting') : (snap?.status ?? server.status);
   statusRef.current = snap?.status ?? server.status;
@@ -84,13 +89,28 @@ export default function ServerConsoleTab({ server }: { server: ServerView }) {
   useEffect(() => {
     let active = true;
     let timer: ReturnType<typeof setTimeout> | undefined;
+    cursorRef.current = { after: null, gen: null };
 
     async function tick() {
       if (!active) return;
       if (!document.hidden) {
         try {
-          const data = await apiFetch<ConsoleSnapshot>(`/api/servers/${encodeURIComponent(server.id)}/console`);
-          if (active) setSnap(data);
+          const url = `/api/servers/${encodeURIComponent(server.id)}/console`;
+          if (isAgent) {
+            // agent: log dikirim bertahap (hanya baris baru)
+            const c = cursorRef.current;
+            const qs = c.after !== null && c.gen !== null ? `?after=${c.after}&gen=${c.gen}` : '';
+            const data = await apiFetch<ConsoleSnapshot>(url + qs);
+            cursorRef.current = { after: data.cursor ?? null, gen: data.gen ?? null };
+            if (active) {
+              setSnap((prev) =>
+                !prev || data.reset ? data : { ...data, lines: [...prev.lines, ...data.lines].slice(-2000) }
+              );
+            }
+          } else {
+            const data = await apiFetch<ConsoleSnapshot>(url);
+            if (active) setSnap(data);
+          }
         } catch (err) {
           if (active && err instanceof ApiError && err.status !== 401) {
             setSnap((prev) =>
@@ -103,7 +123,7 @@ export default function ServerConsoleTab({ server }: { server: ServerView }) {
       }
       if (!active) return;
       const busy = statusRef.current === 'running' || statusRef.current === 'starting';
-      timer = setTimeout(tick, busy ? 5000 : 15000);
+      timer = setTimeout(tick, isAgent ? (busy ? 1000 : 3000) : busy ? 5000 : 15000);
     }
 
     fetchNowRef.current = () => {
@@ -115,7 +135,7 @@ export default function ServerConsoleTab({ server }: { server: ServerView }) {
       active = false;
       if (timer) clearTimeout(timer);
     };
-  }, [server.id]);
+  }, [server.id, isAgent]);
 
   const lines = useMemo(() => {
     if (!snap) return [];
@@ -145,10 +165,13 @@ export default function ServerConsoleTab({ server }: { server: ServerView }) {
       if (action === 'kill' || action === 'stop') {
         const ok = await confirmDialog({
           title: action === 'kill' ? 'Kill paksa server?' : 'Hentikan server?',
-          text:
-            action === 'kill'
-              ? 'Run di GitHub Actions akan dibatalkan paksa. Gunakan hanya kalau Stop tidak berhasil.'
-              : 'Run di GitHub Actions akan dibatalkan. Bot berhenti sampai kamu Start lagi atau cron jalan.',
+          text: isAgent
+            ? action === 'kill'
+              ? 'Proses di komputermu dimatikan paksa. Gunakan hanya kalau Stop tidak berhasil.'
+              : 'Proses di komputermu dihentikan. Bot berhenti sampai kamu Start lagi.'
+            : action === 'kill'
+            ? 'Run di GitHub Actions akan dibatalkan paksa. Gunakan hanya kalau Stop tidak berhasil.'
+            : 'Run di GitHub Actions akan dibatalkan. Bot berhenti sampai kamu Start lagi atau cron jalan.',
           confirmText: action === 'kill' ? 'Kill' : 'Stop',
           destructive: true,
         });
@@ -163,9 +186,13 @@ export default function ServerConsoleTab({ server }: { server: ServerView }) {
         upsertServer(res.server);
         showSuccessToast(
           action === 'start' ? 'Start dikirim' : action === 'restart' ? 'Restart dikirim' : 'Stop dikirim',
-          action === 'stop' || action === 'kill' ? undefined : 'Runner GitHub butuh beberapa detik untuk mulai.'
+          action === 'stop' || action === 'kill'
+            ? undefined
+            : isAgent
+            ? 'Agent menyiapkan server di komputermu.'
+            : 'Runner GitHub butuh beberapa detik untuk mulai.'
         );
-        setTimeout(() => fetchNowRef.current(), 2500);
+        setTimeout(() => fetchNowRef.current(), isAgent ? 500 : 2500);
       } catch (err) {
         showErrorToast('Aksi gagal', errorMessage(err));
         void refresh();
@@ -173,10 +200,46 @@ export default function ServerConsoleTab({ server }: { server: ServerView }) {
         setPower(null);
       }
     },
-    [server.id, upsertServer, refresh]
+    [server.id, upsertServer, refresh, isAgent]
   );
 
+  async function sendInput(e: React.FormEvent) {
+    e.preventDefault();
+    if (!isAgent || status !== 'running' || sending) return;
+    const text = input;
+    setSending(true);
+    try {
+      await apiFetch(`/api/servers/${encodeURIComponent(server.id)}/stdin`, {
+        method: 'POST',
+        body: JSON.stringify({ data: text }),
+      });
+      const h = historyRef.current;
+      if (text && h.items[h.items.length - 1] !== text) h.items.push(text);
+      h.idx = h.items.length;
+      setInput('');
+      fetchNowRef.current();
+    } catch (err) {
+      showErrorToast('Input gagal', errorMessage(err));
+    } finally {
+      setSending(false);
+    }
+  }
+
+  function onInputKey(e: React.KeyboardEvent<HTMLInputElement>) {
+    const h = historyRef.current;
+    if (e.key === 'ArrowUp' && h.items.length > 0) {
+      e.preventDefault();
+      h.idx = Math.max(0, h.idx - 1);
+      setInput(h.items[h.idx] ?? '');
+    } else if (e.key === 'ArrowDown' && h.items.length > 0) {
+      e.preventDefault();
+      h.idx = Math.min(h.items.length, h.idx + 1);
+      setInput(h.items[h.idx] ?? '');
+    }
+  }
+
   const active = status === 'running' || status === 'starting';
+  const canType = isAgent && status === 'running';
   const canStart = !power && !active;
   const canRestart = !power;
   const canStop = !power && active;
@@ -189,9 +252,24 @@ export default function ServerConsoleTab({ server }: { server: ServerView }) {
     lastServerRef.current = server;
     receivedAtRef.current = Date.now();
   }
-  const now = useNow(1000, server.status === 'running');
+  // agent: status live dari console, jadi uptime dihitung dari saat status running terlihat
+  const liveRunning = isAgent ? status === 'running' : server.status === 'running';
+  const now = useNow(1000, liveRunning);
+  const runningSinceRef = useRef<number | null>(null);
+  if (isAgent) {
+    if (!liveRunning) runningSinceRef.current = null;
+    else if (runningSinceRef.current === null) {
+      runningSinceRef.current = Date.now() - (server.status === 'running' ? server.uptimeSeconds * 1000 : 0);
+    }
+  }
   const elapsed = server.status === 'running' ? Math.max(0, (now - receivedAtRef.current) / 1000) : 0;
-  const uptime = server.status === 'running' ? server.uptimeSeconds + elapsed : 0;
+  const uptime = isAgent
+    ? runningSinceRef.current === null
+      ? 0
+      : Math.max(0, (now - runningSinceRef.current) / 1000)
+    : server.status === 'running'
+    ? server.uptimeSeconds + elapsed
+    : 0;
   const remaining =
     server.status === 'running' && server.remainingSeconds !== null
       ? Math.max(0, server.remainingSeconds - elapsed)
@@ -245,7 +323,7 @@ export default function ServerConsoleTab({ server }: { server: ServerView }) {
           disabled={!canKill}
           onClick={() => runPower('kill')}
           className={`${powerBtn} bg-red-600 hover:bg-red-700`}
-          title="Batalkan paksa run di GitHub Actions"
+          title={isAgent ? 'Matikan paksa proses di komputermu' : 'Batalkan paksa run di GitHub Actions'}
         >
           <Skull className="w-3 h-3 shrink-0" />
           <span>Kill</span>
@@ -260,9 +338,19 @@ export default function ServerConsoleTab({ server }: { server: ServerView }) {
             >
               {statusLabel(status)}
             </span>
+            {isAgent && (
+              <span
+                className={`inline-flex items-center gap-1 text-[11px] ${
+                  snap?.agentOnline ? 'text-emerald-400' : 'text-zinc-500'
+                }`}
+              >
+                <span className={`w-1.5 h-1.5 rounded-full ${snap?.agentOnline ? 'bg-emerald-500' : 'bg-zinc-600'}`} />
+                agent {snap?.agentOnline ? 'online' : 'offline'}
+              </span>
+            )}
           </div>
           <div className="flex items-center gap-3 sm:gap-4 text-xs">
-            {run && (
+            {run && !isAgent && (
               <a
                 href={run.url}
                 target="_blank"
@@ -276,6 +364,11 @@ export default function ServerConsoleTab({ server }: { server: ServerView }) {
             <button
               type="button"
               onClick={() => {
+                if (isAgent) {
+                  setSnap((prev) => (prev ? { ...prev, lines: [] } : prev));
+                  showInfoToast('Console dibersihkan');
+                  return;
+                }
                 if (snap?.run) {
                   setCleared({ runId: snap.run.id, count: snap.lines.length });
                   showInfoToast('Console dibersihkan');
@@ -303,7 +396,7 @@ export default function ServerConsoleTab({ server }: { server: ServerView }) {
               </div>
             ) : lines.length === 0 ? (
               <div className="font-mono whitespace-pre-wrap break-words min-h-5 text-zinc-500">
-                <span className="text-amber-400/90 select-none font-medium">[{`GitHub Daemon`}]: </span>
+                <span className="text-amber-400/90 select-none font-medium">[{isAgent ? 'Agent Daemon' : 'GitHub Daemon'}]: </span>
                 <span>
                   {snap.note ??
                     (status === 'running'
@@ -331,16 +424,36 @@ export default function ServerConsoleTab({ server }: { server: ServerView }) {
           )}
         </div>
 
-        <div className="border-t border-zinc-800/90 bg-[#0C0C0E] px-3 sm:px-3.5 h-10 flex items-center gap-2 font-mono text-xs opacity-60 cursor-not-allowed">
-          <ChevronsRight className="w-3.5 h-3.5 shrink-0 text-zinc-600" />
+        <form
+          onSubmit={(e) => void sendInput(e)}
+          className={`border-t border-zinc-800/90 bg-[#0C0C0E] px-3 sm:px-3.5 h-10 flex items-center gap-2 font-mono text-xs ${
+            canType ? '' : 'opacity-60 cursor-not-allowed'
+          }`}
+        >
+          <ChevronsRight className={`w-3.5 h-3.5 shrink-0 ${canType ? 'text-emerald-500' : 'text-zinc-600'}`} />
           <input
             type="text"
-            disabled
+            value={input}
+            onChange={(e) => setInput(e.target.value)}
+            onKeyDown={onInputKey}
+            disabled={!canType}
+            readOnly={sending}
+            maxLength={2000}
+            autoComplete="off"
+            spellCheck={false}
             aria-label="Input a command"
-            placeholder="stdin tidak tersedia di GitHub Actions"
-            className="flex-1 min-w-0 bg-transparent placeholder:text-zinc-600 focus:outline-none cursor-not-allowed"
+            placeholder={
+              !isAgent
+                ? 'stdin tidak tersedia di GitHub Actions. Aktifkan Komputer Sendiri di Pengaturan.'
+                : canType
+                ? 'Ketik input untuk bot lalu tekan Enter'
+                : 'Start server dulu untuk mengirim input'
+            }
+            className={`flex-1 min-w-0 bg-transparent text-zinc-100 placeholder:text-zinc-600 focus:outline-none ${
+              canType ? '' : 'cursor-not-allowed'
+            }`}
           />
-        </div>
+        </form>
       </div>
 
       <div className="space-y-3">
@@ -358,10 +471,16 @@ export default function ServerConsoleTab({ server }: { server: ServerView }) {
             <div className={statValue}>{formatDuration(uptime)}</div>
           </div>
           <div className={`${cardClass} px-3.5 py-2.5 min-w-0`}>
-            <div className={statLabel}>Sisa Waktu Job</div>
+            <div className={statLabel}>{isAgent ? 'Batas Waktu' : 'Sisa Waktu Job'}</div>
             <div className={statValue}>
-              {remaining === null ? '—' : formatDuration(remaining)}{' '}
-              <span className="text-xs font-normal text-zinc-500 dark:text-zinc-400">/ 6h</span>
+              {isAgent ? (
+                'Tanpa batas'
+              ) : (
+                <>
+                  {remaining === null ? '—' : formatDuration(remaining)}{' '}
+                  <span className="text-xs font-normal text-zinc-500 dark:text-zinc-400">/ 6h</span>
+                </>
+              )}
             </div>
           </div>
           <div className={`${cardClass} px-3.5 py-2.5 min-w-0`}>

@@ -1,6 +1,16 @@
 export type ServerStatus = 'running' | 'starting' | 'offline' | 'error';
 export type Runtime = 'python' | 'nodejs' | 'other';
 export type PowerAction = 'start' | 'restart' | 'stop' | 'kill';
+export type ServerMode = 'actions' | 'agent';
+
+export interface AgentInfo {
+  hasToken: boolean;
+  online: boolean;
+  lastSeenAt: string | null;
+  host: string | null;
+  platform: string | null;
+  version: string | null;
+}
 
 export interface RunSummary {
   id: number;
@@ -33,6 +43,8 @@ export interface ServerView {
   uptimeSeconds: number;
   remainingSeconds: number | null;
   error: string | null;
+  mode: ServerMode;
+  agent: AgentInfo | null;
 }
 
 export interface FileEntry {
@@ -60,6 +72,11 @@ export interface ConsoleSnapshot {
   run: RunSummary | null;
   lines: string[];
   note: string | null;
+  /** Hanya mode agent: log dikirim bertahap. */
+  cursor?: number;
+  gen?: number;
+  reset?: boolean;
+  agentOnline?: boolean;
 }
 
 export interface SecretInfo {

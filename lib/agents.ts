@@ -1,0 +1,309 @@
+import crypto from 'node:crypto';
+import type { NextRequest } from 'next/server';
+import { decryptToken, encryptToken } from './crypto';
+import { findServerById, type ServerRecord } from './db';
+import { HttpError } from './guards';
+import type { AgentInfo, ConsoleSnapshot, RunSummary, ServerStatus } from './types';
+
+// State agent hanya di memori panel. Panel restart = log kosong, agent tersambung lagi sendiri.
+
+const MAX_LINES = 2000;
+const MAX_LINE_LEN = 2000;
+const MAX_QUEUE = 50;
+const CMD_TTL_MS = 60_000;
+const ONLINE_MS = 45_000;
+const AUTH_TTL_MS = 30_000;
+
+export type AgentCmdType = 'start' | 'stop' | 'kill' | 'restart' | 'stdin';
+
+export interface AgentCmd {
+  id: number;
+  type: AgentCmdType;
+  at: number;
+  data?: string;
+  repo?: string;
+  ref?: string;
+  startCmd?: string | null;
+}
+
+interface AgentRun {
+  id: number;
+  startedAt: number;
+  endedAt: number | null;
+  code: number | null;
+  stopped: boolean;
+}
+
+interface State {
+  gen: number;
+  base: number;
+  lines: string[];
+  status: ServerStatus;
+  lastSeen: number;
+  host: string | null;
+  platform: string | null;
+  version: string | null;
+  queue: AgentCmd[];
+  nextCmd: number;
+  waiters: Set<() => void>;
+  runs: AgentRun[];
+  runCounter: number;
+  startedAt: number | null;
+}
+
+const g = globalThis as unknown as {
+  __ghpAgents?: Map<string, State>;
+  __ghpAgentAuth?: Map<string, { id: string; exp: number }>;
+};
+const states: Map<string, State> = (g.__ghpAgents ??= new Map());
+const authCache: Map<string, { id: string; exp: number }> = (g.__ghpAgentAuth ??= new Map());
+
+function st(id: string): State {
+  let s = states.get(id);
+  if (!s) {
+    s = {
+      gen: 1,
+      base: 0,
+      lines: [],
+      status: 'offline',
+      lastSeen: 0,
+      host: null,
+      platform: null,
+      version: null,
+      queue: [],
+      nextCmd: 1,
+      waiters: new Set(),
+      runs: [],
+      runCounter: 0,
+      startedAt: null,
+    };
+    states.set(id, s);
+  }
+  return s;
+}
+
+// ---------- token ----------
+
+/** Token = <idServer>.<acak>. Id server tidak pernah berisi titik. */
+export function newAgentToken(serverId: string): { token: string; enc: string } {
+  const token = `${serverId}.${crypto.randomBytes(32).toString('base64url')}`;
+  return { token, enc: encryptToken(token) };
+}
+
+export function readAgentToken(rec: ServerRecord): string | null {
+  return rec.agentTokenEnc ? decryptToken(rec.agentTokenEnc) : null;
+}
+
+export function dropAgentAuth(): void {
+  authCache.clear();
+}
+
+/** Cek header Authorization: Bearer <token>. Return id server. */
+export async function authAgent(req: NextRequest): Promise<string> {
+  const header = req.headers.get('authorization') ?? '';
+  const token = header.startsWith('Bearer ') ? header.slice(7).trim() : '';
+  const dot = token.indexOf('.');
+  if (dot < 1 || token.length > 200) throw new HttpError(401, 'Token agent tidak valid.');
+
+  const hit = authCache.get(token);
+  if (hit && hit.exp > Date.now()) return hit.id;
+
+  const id = token.slice(0, dot);
+  const rec = await findServerById(id);
+  const real = rec && rec.mode === 'agent' ? readAgentToken(rec) : null;
+  if (!rec || !real) throw new HttpError(401, 'Token agent tidak valid.');
+  const a = Buffer.from(token);
+  const b = Buffer.from(real);
+  if (a.length !== b.length || !crypto.timingSafeEqual(a, b)) throw new HttpError(401, 'Token agent tidak valid.');
+  authCache.set(token, { id, exp: Date.now() + AUTH_TTL_MS });
+  return id;
+}
+
+// ---------- status ----------
+
+function isOnline(s: State): boolean {
+  return Date.now() - s.lastSeen < ONLINE_MS;
+}
+
+export function agentOnline(id: string): boolean {
+  return isOnline(st(id));
+}
+
+export function agentStatus(id: string): ServerStatus {
+  const s = st(id);
+  return isOnline(s) ? s.status : 'offline';
+}
+
+export function agentInfo(rec: ServerRecord): AgentInfo {
+  const s = st(rec.id);
+  return {
+    hasToken: Boolean(rec.agentTokenEnc),
+    online: isOnline(s),
+    lastSeenAt: s.lastSeen ? new Date(s.lastSeen).toISOString() : null,
+    host: s.host,
+    platform: s.platform,
+    version: s.version,
+  };
+}
+
+export function agentUptime(id: string): number {
+  const s = st(id);
+  return s.status === 'running' && isOnline(s) && s.startedAt ? Math.max(0, (Date.now() - s.startedAt) / 1000) : 0;
+}
+
+export function agentRuns(rec: ServerRecord): RunSummary[] {
+  const s = st(rec.id);
+  const iso = (t: number) => new Date(t).toISOString();
+  return s.runs
+    .slice()
+    .reverse()
+    .map((r) => ({
+      id: r.id,
+      number: r.id,
+      status: r.endedAt ? 'completed' : 'in_progress',
+      conclusion: r.endedAt ? (r.stopped ? 'cancelled' : r.code === 0 ? 'success' : 'failure') : null,
+      event: 'agent',
+      title: 'Agent run',
+      createdAt: iso(r.startedAt),
+      startedAt: iso(r.startedAt),
+      updatedAt: iso(r.endedAt ?? s.lastSeen ?? r.startedAt),
+      url: `https://github.com/${rec.repo}`,
+      durationSeconds: Math.max(0, Math.round(((r.endedAt ?? Date.now()) - r.startedAt) / 1000)),
+    }));
+}
+
+const STATUSES = new Set<ServerStatus>(['running', 'starting', 'offline', 'error']);
+
+function short(v: unknown, max = 80): string | null {
+  return typeof v === 'string' && v ? v.slice(0, max) : null;
+}
+
+/** Laporan dari agent (poll atau log). */
+export function reportAgent(id: string, body: Record<string, unknown>): void {
+  const s = st(id);
+  const now = Date.now();
+  s.lastSeen = now;
+  s.host = short(body.host) ?? s.host;
+  s.platform = short(body.platform) ?? s.platform;
+  s.version = short(body.version, 20) ?? s.version;
+
+  const run = body.run as { phase?: unknown; code?: unknown; stopped?: unknown } | undefined;
+  if (run && run.phase === 'start') {
+    s.runCounter += 1;
+    s.runs.push({ id: s.runCounter, startedAt: now, endedAt: null, code: null, stopped: false });
+    if (s.runs.length > 10) s.runs.shift();
+    s.startedAt = now;
+  } else if (run && run.phase === 'end') {
+    const last = s.runs[s.runs.length - 1];
+    if (last && last.endedAt === null) {
+      last.endedAt = now;
+      last.code = typeof run.code === 'number' ? run.code : null;
+      last.stopped = run.stopped === true;
+    }
+    s.startedAt = null;
+  }
+
+  if (typeof body.status === 'string' && STATUSES.has(body.status as ServerStatus)) {
+    s.status = body.status as ServerStatus;
+    if (s.status === 'running' && s.startedAt === null) s.startedAt = now;
+    if (s.status === 'offline' || s.status === 'error') {
+      const last = s.runs[s.runs.length - 1];
+      if (last && last.endedAt === null) last.endedAt = now;
+      s.startedAt = null;
+    }
+  }
+}
+
+// ---------- log ----------
+
+export function pushLines(id: string, raw: unknown[]): void {
+  const s = st(id);
+  for (const l of raw.slice(0, 500)) {
+    if (typeof l === 'string') s.lines.push(l.slice(0, MAX_LINE_LEN));
+  }
+  const over = s.lines.length - MAX_LINES;
+  if (over > 0) {
+    s.lines.splice(0, over);
+    s.base += over;
+  }
+}
+
+/** Log baru untuk run baru. Browser yang masih pegang log lama akan di-reset (gen berubah). */
+export function resetLog(id: string): void {
+  const s = st(id);
+  s.gen += 1;
+  s.base = 0;
+  s.lines = [];
+}
+
+export function readAgentConsole(rec: ServerRecord, after: number | null, gen: number | null): ConsoleSnapshot {
+  const s = st(rec.id);
+  const online = isOnline(s);
+  const cursor = s.base + s.lines.length;
+  const reset = gen !== s.gen || after === null || after < s.base || after > cursor;
+  const lines = reset ? s.lines.slice() : s.lines.slice(after - s.base);
+  const status = online ? s.status : 'offline';
+  const note = !rec.agentTokenEnc
+    ? 'Token agent belum dibuat. Buka Pengaturan > Agent Komputer Sendiri.'
+    : !online
+    ? 'Agent belum tersambung. Jalankan agent di komputermu (perintah ada di Pengaturan).'
+    : status === 'running'
+    ? 'Server berjalan, menunggu output...'
+    : status === 'starting'
+    ? 'Agent menyiapkan server...'
+    : 'Server offline. Klik Start.';
+  return { status, run: null, lines, note, cursor, gen: s.gen, reset, agentOnline: online };
+}
+
+// ---------- antrean perintah ----------
+
+export function enqueue(
+  id: string,
+  cmd: { type: AgentCmdType; data?: string; repo?: string; ref?: string; startCmd?: string | null }
+): void {
+  const s = st(id);
+  const now = Date.now();
+  s.queue = s.queue.filter((c) => now - c.at <= CMD_TTL_MS);
+  if (s.queue.length >= MAX_QUEUE) throw new HttpError(429, 'Antrean agent penuh. Tunggu sebentar.');
+  s.queue.push({ id: s.nextCmd++, at: now, ...cmd });
+  if (cmd.type === 'start' || cmd.type === 'restart') s.status = 'starting';
+  for (const wake of [...s.waiters]) wake();
+}
+
+export function takeCommands(id: string): AgentCmd[] {
+  const s = st(id);
+  const now = Date.now();
+  const out = s.queue.filter((c) => now - c.at <= CMD_TTL_MS);
+  s.queue = [];
+  return out;
+}
+
+export function waitForCommands(id: string, ms: number, signal?: AbortSignal): Promise<void> {
+  const s = st(id);
+  if (s.queue.length > 0) return Promise.resolve();
+  return new Promise((resolve) => {
+    let done = false;
+    const finish = () => {
+      if (done) return;
+      done = true;
+      clearTimeout(timer);
+      s.waiters.delete(finish);
+      signal?.removeEventListener('abort', finish);
+      resolve();
+    };
+    const timer = setTimeout(finish, ms);
+    s.waiters.add(finish);
+    signal?.addEventListener('abort', finish, { once: true });
+  });
+}
+
+export function touchAgent(id: string): void {
+  st(id).lastSeen = Date.now();
+}
+
+export function forgetAgent(id: string): void {
+  const s = states.get(id);
+  if (s) for (const wake of [...s.waiters]) wake();
+  states.delete(id);
+  dropAgentAuth();
+}

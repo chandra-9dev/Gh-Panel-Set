@@ -1,6 +1,7 @@
 import { NextRequest } from 'next/server';
+import { newAgentToken } from '@/lib/agents';
 import { actor } from '@/lib/ctx';
-import { addServer, listServers } from '@/lib/db';
+import { addServer, listServers, updateServer, type ServerRecord } from '@/lib/db';
 import { handle, HttpError, readJson } from '@/lib/guards';
 import { createRepo, getRepo, getWorkflow, GitHubError, putFile } from '@/lib/github';
 import { templateFiles, type TemplateRuntime } from '@/lib/templates';
@@ -27,6 +28,19 @@ interface CreateBody {
   isPrivate?: unknown;
   workflow?: unknown;
   ref?: unknown;
+  /** 'agent' = jalan di komputer sendiri (stdin tersedia). Lainnya = GitHub Actions. */
+  runOn?: unknown;
+}
+
+/** Simpan server baru. Mode agent: token dibuat sekarang, ditampilkan di Pengaturan. */
+async function saveServer(
+  input: Omit<ServerRecord, 'id' | 'createdAt'>,
+  agent: boolean
+): Promise<ServerRecord> {
+  const record = await addServer(agent ? { ...input, mode: 'agent' } : input);
+  if (!agent) return record;
+  const updated = await updateServer(record.id, input.ownerId, { agentTokenEnc: newAgentToken(record.id).enc });
+  return updated ?? record;
 }
 
 function sleep(ms: number): Promise<void> {
@@ -65,6 +79,7 @@ export async function POST(req: NextRequest) {
     if (!name) throw new HttpError(400, 'Nama server wajib diisi (maks 60 karakter).');
 
     const existing = await listServers(actor().id);
+    const agent = body.runOn === 'agent';
 
     if (body.mode === 'create') {
       const runtimeValue = body.runtime === 'nodejs' ? 'nodejs' : body.runtime === 'python' ? 'python' : null;
@@ -91,13 +106,16 @@ export async function POST(req: NextRequest) {
         );
       }
 
-      const record = await addServer({
-        ownerId: actor().id,
-        name,
-        repo: created.fullName,
-        workflow: 'vps.yml',
-        ref: created.defaultBranch,
-      });
+      const record = await saveServer(
+        {
+          ownerId: actor().id,
+          name,
+          repo: created.fullName,
+          workflow: 'vps.yml',
+          ref: created.defaultBranch,
+        },
+        agent
+      );
       return { server: await buildServerView(record) };
     }
 
@@ -114,16 +132,18 @@ export async function POST(req: NextRequest) {
       const ref = typeof body.ref === 'string' && body.ref.trim() ? body.ref.trim() : info.defaultBranch;
       if (!REF_RE.test(ref)) throw new HttpError(400, 'Nama branch tidak valid.');
 
-      try {
-        await getWorkflow(repo, workflow);
-      } catch (err) {
-        if (err instanceof GitHubError && err.status === 404) {
-          throw new HttpError(404, `Workflow ${workflow} tidak ditemukan di ${repo}. Pastikan file ada di branch utama.`);
+      if (!agent) {
+        try {
+          await getWorkflow(repo, workflow);
+        } catch (err) {
+          if (err instanceof GitHubError && err.status === 404) {
+            throw new HttpError(404, `Workflow ${workflow} tidak ditemukan di ${repo}. Pastikan file ada di branch utama.`);
+          }
+          throw err;
         }
-        throw err;
       }
 
-      const record = await addServer({ ownerId: actor().id, name, repo: info.fullName, workflow, ref });
+      const record = await saveServer({ ownerId: actor().id, name, repo: info.fullName, workflow, ref }, agent);
       return { server: await buildServerView(record) };
     }
 

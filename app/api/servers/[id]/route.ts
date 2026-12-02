@@ -4,6 +4,7 @@ import { listServers, removeServer, updateServer } from '@/lib/db';
 import { handle, HttpError, readJson } from '@/lib/guards';
 import { invalidateRepo } from '@/lib/github';
 import { requireServer } from '@/lib/servers';
+import { forgetAgent } from '@/lib/agents';
 import { buildServerView } from '@/lib/views';
 import { cleanName, REF_RE, REPO_RE, WORKFLOW_RE } from '@/lib/validate';
 
@@ -73,6 +74,7 @@ export async function DELETE(req: NextRequest, ctx: Ctx) {
     const { id } = await ctx.params;
     await requireServer(id);
     await removeServer(id, actor().id);
+    forgetAgent(id);
     return { ok: true };
   });
 }

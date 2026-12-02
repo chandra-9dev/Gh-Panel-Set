@@ -107,7 +107,7 @@ Exit code 124 (kena `timeout`) dianggap normal. Bot yang crash tercatat sebagai 
 ## Batasan (jujur)
 
 - Satu job maksimal 6 jam. Ada jeda kecil tiap restart.
-- Tidak ada IP tetap, tidak ada port publik, tidak ada stdin. Cocok buat bot Discord / Telegram, bukan web server.
+- Mode GitHub Actions: tidak ada IP tetap, tidak ada port publik, tidak ada stdin. Cocok buat bot Discord / Telegram, bukan web server. Untuk stdin pakai **mode Komputer Sendiri (agent)** di bawah.
 - Log live bergantung GitHub. Kalau log job yang sedang jalan belum tersedia, console menampilkan catatan dan terisi setelah GitHub mengirim log.
 - Repo **public**: log run bisa dilihat siapa saja. Jangan print token. Repo **private**: memakai kuota menit akun.
 - Rate limit API 5.000 request per jam. Console aktif memakai sekitar 36 request per menit, dashboard lebih sedikit.
@@ -155,3 +155,38 @@ Panel tetap di Wispbyte. Yang pindah ke komputermu adalah **bot-nya**: job GitHu
 3. **Pakai komputer sendiri**: mengganti workflow ke `runs-on: self-hosted`. **Kembali ke GitHub** untuk balik.
 4. Klik Start. Komputer mati = bot berhenti.
 Windows butuh Git for Windows. Pakai repo private. Workflow manual ada di `workflow-templates/*-local.yml`.
+
+## Mode Komputer Sendiri (agent, ada stdin)
+
+Panel tetap di Wispbyte (login GitHub, buat server, File Manager). Bot jalan di **komputermu** lewat agent kecil
+(`public/agent.mjs`, satu file, tanpa paket). Agent **sambung keluar** ke panel, jadi tidak perlu buka port atau IP publik.
+Beda dengan runner self-hosted: ini tidak lewat GitHub Actions, jadi **stdin asli**, log langsung, tanpa batas 6 jam.
+
+### Unduh agent
+Workflow `build.yml` menaruh `agent.mjs` di **Release** (bersama zip panel) dan menanam alamat
+`releases/latest/download/agent.mjs` ke panel lewat `NEXT_PUBLIC_AGENT_URL`. Jadi perintah unduh di Pengaturan
+mengambil dari Release. Repo harus **public** supaya bisa diunduh tanpa login. Tanpa variabel ini panel memakai `https://alamat-panel/agent.mjs`.
+Build manual: `NEXT_PUBLIC_AGENT_URL=https://github.com/owner/repo/releases/latest/download/agent.mjs npm run pack`.
+
+### Pakai
+1. Buat server, pilih **Jalankan di: Komputer Sendiri** (atau buka server lama > Pengaturan > **Agent Komputer Sendiri** > Pakai komputer sendiri).
+2. Di komputer: pasang Node.js 18+ dan Git. Di folder kosong jalankan dua perintah dari Pengaturan (unduh agent, lalu `node agent.mjs --panel ... --token ...`). Biarkan terminal terbuka.
+3. Status berubah **Online**. Buka Console, klik **Start**, ketik input di kotak bawah lalu Enter.
+4. Rahasia bot (mis. `TOKEN`) taruh di file `agent.env` di folder agent (`KEY=VALUE`). Untuk repo private tambahkan `GH_TOKEN=...`.
+
+### Cara kerja
+| Hal | Penjelasan |
+| :-- | :-- |
+| Perintah | Panel menaruh perintah di antrean. Agent menahan request `POST /api/agent/poll` (long-poll 20 detik), jadi Start / Stop / stdin sampai hampir seketika. |
+| Log | Agent kirim baris log tiap 0,25 detik ke `/api/agent/log`. Panel menyimpan 2000 baris terakhir di memori (hilang kalau panel restart). |
+| Start | `git clone/pull` repo ke `./bot`, `npm install` / `pip install -r requirements.txt` (pakai `.venv`) bila perlu, lalu Startup Command (kosong = deteksi otomatis). |
+| Stop / Kill | SIGTERM (10 detik, lalu SIGKILL) / SIGKILL ke seluruh proses anak. Windows: `taskkill /T /F`. |
+| Token | `<idServer>.<acak>`, disimpan terenkripsi di `panel-db.json` (kunci dari `SESSION_SECRET`). Bisa dibuat ulang di Pengaturan. |
+
+Opsi agent: `--dir ./bot`, `--env ./agent.env`, `--gh-token <t>`, `--no-sync` (pakai isi folder apa adanya, tanpa git).
+
+### Keamanan
+- Token agent = izin menjalankan perintah di komputermu (lewat Startup Command). Jangan dibagikan.
+- Siapa pun yang menguasai panel (akun GitHub pemilik server, hosting, atau `SESSION_SECRET`) bisa menyuruh agent menjalankan perintah. Pakai panel di `https://` dan batasi login dengan `ALLOWED_LOGINS`.
+- Jalankan agent sebagai user biasa, bukan root / Administrator.
+- Agent tidak otomatis nyala ulang bot yang crash. Komputer mati atau terminal ditutup = bot berhenti.
