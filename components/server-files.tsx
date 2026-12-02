@@ -4,11 +4,14 @@ import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
   ArrowLeft,
   ExternalLink,
+  FileArchive,
   FilePlus,
   FileText,
   Folder,
   FolderPlus,
+  Lock,
   MoreHorizontal,
+  PackageOpen,
   Pencil,
   RefreshCw,
   Save,
@@ -18,14 +21,17 @@ import {
 } from 'lucide-react';
 import { apiFetch, errorMessage } from '@/lib/api';
 import { formatBytes } from '@/lib/format';
-import { confirmDialog, promptDialog, showErrorToast, showSuccessToast } from '@/lib/toast';
+import { isProtectedPath } from '@/lib/protect';
+import { confirmDialog, promptDialog, showErrorToast, showInfoToast, showSuccessToast } from '@/lib/toast';
 import type { FileContent, FileEntry, ServerView } from '@/lib/types';
 import { Skeleton } from './skeletons';
 
 type DirResponse = { kind: 'dir'; path: string; entries: FileEntry[] };
 type FileResponse = { kind: 'file'; file: FileContent };
 
-const MAX_UPLOAD_BYTES = 5 * 1024 * 1024;
+const MAX_UPLOAD_BYTES = 20 * 1024 * 1024;
+
+const isZip = (name: string) => /\.zip$/i.test(name);
 
 function joinPath(base: string, name: string): string {
   const clean = name.replace(/^\/+|\/+$/g, '');
@@ -46,11 +52,15 @@ function readAsBase64(file: File): Promise<string> {
 
 function RowMenu({
   entry,
+  locked,
   onOpen,
+  onExtract,
   onDelete,
 }: {
   entry: FileEntry;
+  locked: boolean;
   onOpen: () => void;
+  onExtract: () => void;
   onDelete: () => void;
 }) {
   const [open, setOpen] = useState(false);
@@ -91,21 +101,44 @@ function RowMenu({
             {entry.type === 'dir' ? <Folder className="w-3.5 h-3.5" /> : <Pencil className="w-3.5 h-3.5" />}
             <span>{entry.type === 'dir' ? 'Buka' : 'Edit'}</span>
           </button>
+          {entry.type === 'file' && isZip(entry.name) && (
+            <button
+              type="button"
+              className={itemClass}
+              onClick={() => {
+                setOpen(false);
+                onExtract();
+              }}
+            >
+              <PackageOpen className="w-3.5 h-3.5" />
+              <span>Extract</span>
+            </button>
+          )}
           <a href={entry.url} target="_blank" rel="noreferrer" className={itemClass} onClick={() => setOpen(false)}>
             <ExternalLink className="w-3.5 h-3.5" />
             <span>Buka di GitHub</span>
           </a>
-          <button
-            type="button"
-            className={`${itemClass} text-red-500`}
-            onClick={() => {
-              setOpen(false);
-              onDelete();
-            }}
-          >
-            <Trash2 className="w-3.5 h-3.5" />
-            <span>Hapus</span>
-          </button>
+          {locked ? (
+            <div
+              className="w-full h-8 px-3 text-xs flex items-center gap-2 text-zinc-400 dark:text-zinc-600 cursor-not-allowed select-none"
+              title="Dilindungi: dipakai untuk menjalankan server"
+            >
+              <Lock className="w-3.5 h-3.5" />
+              <span>Hapus (dikunci)</span>
+            </div>
+          ) : (
+            <button
+              type="button"
+              className={`${itemClass} text-red-500`}
+              onClick={() => {
+                setOpen(false);
+                onDelete();
+              }}
+            >
+              <Trash2 className="w-3.5 h-3.5" />
+              <span>Hapus</span>
+            </button>
+          )}
         </div>
       )}
     </div>
@@ -128,6 +161,9 @@ export default function ServerFilesTab({ server }: { server: ServerView }) {
   const [selected, setSelected] = useState<Set<string>>(new Set());
   const [editor, setEditor] = useState<EditorState | null>(null);
   const [busy, setBusy] = useState(false);
+  const [busyText, setBusyText] = useState('');
+  const [dragging, setDragging] = useState(false);
+  const dragDepth = useRef(0);
   const uploadRef = useRef<HTMLInputElement>(null);
   const gutterRef = useRef<HTMLDivElement>(null);
 
@@ -261,24 +297,27 @@ export default function ServerFilesTab({ server }: { server: ServerView }) {
     }
   }
 
-  async function handleUpload(e: React.ChangeEvent<HTMLInputElement>) {
-    const files = Array.from(e.target.files ?? []);
-    e.target.value = '';
+  async function uploadFiles(files: File[]) {
     if (files.length === 0) return;
     setBusy(true);
+    setBusyText('Upload...');
     let ok = 0;
+    const uploadedZips: string[] = [];
     for (const file of files) {
       if (file.size > MAX_UPLOAD_BYTES) {
-        showErrorToast('File terlalu besar', `${file.name} (maks 5 MB)`);
+        showErrorToast('File terlalu besar', `${file.name} (maks 20 MB)`);
         continue;
       }
       try {
+        setBusyText(`Upload ${file.name}...`);
         const contentBase64 = await readAsBase64(file);
+        const target = joinPath(path, file.name);
         await apiFetch(`${base}/files`, {
           method: 'POST',
-          body: JSON.stringify({ kind: 'upload', path: joinPath(path, file.name), contentBase64 }),
+          body: JSON.stringify({ kind: 'upload', path: target, contentBase64 }),
         });
         ok += 1;
+        if (isZip(file.name)) uploadedZips.push(target);
       } catch (err) {
         showErrorToast(`Gagal upload ${file.name}`, errorMessage(err));
       }
@@ -286,9 +325,93 @@ export default function ServerFilesTab({ server }: { server: ServerView }) {
     if (ok > 0) showSuccessToast('Upload selesai', `${ok} file`);
     await loadDir(path);
     setBusy(false);
+    setBusyText('');
+
+    if (uploadedZips.length === 1) {
+      const zipPath = uploadedZips[0];
+      const go = await confirmDialog({
+        title: 'Extract zip sekarang?',
+        text: `${zipPath.split('/').pop()} sudah terupload. Isinya bisa langsung di-extract ke repo.`,
+        confirmText: 'Extract',
+        cancelText: 'Nanti',
+      });
+      if (go) await extractZip(zipPath);
+    }
+  }
+
+  async function handleUpload(e: React.ChangeEvent<HTMLInputElement>) {
+    const files = Array.from(e.target.files ?? []);
+    e.target.value = '';
+    await uploadFiles(files);
+  }
+
+  async function extractZip(zipPath: string) {
+    const name = zipPath.split('/').pop() ?? zipPath;
+    const dest = await promptDialog({
+      title: `Extract ${name}`,
+      label: 'Folder tujuan (. = folder ini). File yang sama akan ditimpa.',
+      placeholder: 'contoh: . atau bot',
+      initial: '.',
+      confirmText: 'Extract',
+    });
+    if (dest === null) return;
+    setBusy(true);
+    setBusyText(`Extract ${name}... bisa butuh beberapa detik`);
+    try {
+      const res = await apiFetch<{ extracted: number; skipped: number }>(`${base}/files`, {
+        method: 'POST',
+        body: JSON.stringify({ kind: 'extract', path: zipPath, dest }),
+      });
+      const note = res.skipped > 0 ? `, ${res.skipped} dilewati (.github, __MACOSX, dll)` : '';
+      showSuccessToast('Extract selesai', `${res.extracted} file${note}`);
+      await loadDir(path);
+    } catch (err) {
+      showErrorToast('Gagal extract', errorMessage(err));
+    } finally {
+      setBusy(false);
+      setBusyText('');
+    }
+  }
+
+  function onDragEnter(e: React.DragEvent) {
+    if (!e.dataTransfer.types.includes('Files')) return;
+    e.preventDefault();
+    dragDepth.current += 1;
+    setDragging(true);
+  }
+
+  function onDragOver(e: React.DragEvent) {
+    if (!e.dataTransfer.types.includes('Files')) return;
+    e.preventDefault();
+    e.dataTransfer.dropEffect = 'copy';
+  }
+
+  function onDragLeave(e: React.DragEvent) {
+    if (!e.dataTransfer.types.includes('Files')) return;
+    dragDepth.current = Math.max(0, dragDepth.current - 1);
+    if (dragDepth.current === 0) setDragging(false);
+  }
+
+  function onDrop(e: React.DragEvent) {
+    if (!e.dataTransfer.types.includes('Files')) return;
+    e.preventDefault();
+    dragDepth.current = 0;
+    setDragging(false);
+    if (busy) return;
+    const dirNames = new Set<string>();
+    for (const item of Array.from(e.dataTransfer.items ?? [])) {
+      const entry = item.webkitGetAsEntry?.();
+      if (entry?.isDirectory) dirNames.add(entry.name);
+    }
+    if (dirNames.size > 0) {
+      showInfoToast('Folder tidak didukung', 'Jadikan zip dulu, lalu drag zip-nya. Nanti bisa di-extract.');
+    }
+    const files = Array.from(e.dataTransfer.files).filter((f) => !dirNames.has(f.name));
+    void uploadFiles(files);
   }
 
   async function deleteEntries(items: FileEntry[]) {
+    items = items.filter((i) => !isProtectedPath(i.path));
     if (items.length === 0) return;
     const ok = await confirmDialog({
       title: items.length === 1 ? `Hapus ${items[0].name}?` : `Hapus ${items.length} item?`,
@@ -435,10 +558,32 @@ export default function ServerFilesTab({ server }: { server: ServerView }) {
   }
 
   // ---------- daftar ----------
-  const allSelected = entries !== null && entries.length > 0 && selected.size === entries.length;
+  const selectable = entries ? entries.filter((e) => !isProtectedPath(e.path)) : [];
+  const allSelected = selectable.length > 0 && selected.size === selectable.length;
 
   return (
-    <div className="space-y-4 max-w-5xl mx-auto pb-24">
+    <div
+      className="space-y-4 max-w-5xl mx-auto pb-24 relative"
+      onDragEnter={onDragEnter}
+      onDragOver={onDragOver}
+      onDragLeave={onDragLeave}
+      onDrop={onDrop}
+    >
+      {dragging && (
+        <div className="absolute inset-0 z-40 rounded-lg border-2 border-dashed border-emerald-500 bg-emerald-500/10 backdrop-blur-[1px] flex items-center justify-center pointer-events-none">
+          <div className="flex flex-col items-center gap-2 text-emerald-600 dark:text-emerald-400">
+            <Upload className="w-7 h-7" />
+            <span className="text-sm font-semibold">Lepas file di sini untuk upload</span>
+            <span className="text-xs">Ke folder /{path}. Zip bisa langsung di-extract.</span>
+          </div>
+        </div>
+      )}
+      {busy && busyText && (
+        <div className="rounded-lg border border-zinc-200 dark:border-zinc-800 bg-zinc-50 dark:bg-zinc-900/55 px-3 py-2 text-xs text-zinc-600 dark:text-zinc-300 flex items-center gap-2">
+          <RefreshCw className="w-3.5 h-3.5 animate-spin" />
+          <span className="truncate">{busyText}</span>
+        </div>
+      )}
       <div className="bg-zinc-50 dark:bg-zinc-900/55 border border-zinc-200 dark:border-zinc-800 rounded-lg px-3 sm:px-4 py-3 flex flex-wrap items-center justify-between gap-3">
         <div className="flex items-center gap-1 min-w-0 font-mono text-xs">
           {path && (
@@ -509,7 +654,7 @@ export default function ServerFilesTab({ server }: { server: ServerView }) {
             className="h-8 px-3 rounded border border-zinc-300 dark:border-zinc-700 text-xs font-medium inline-flex items-center gap-1.5 hover:bg-zinc-100 dark:hover:bg-zinc-800 cursor-pointer disabled:opacity-50"
           >
             <Upload className="w-3.5 h-3.5" />
-            <span>Upload</span>
+            <span>Upload / Import</span>
           </button>
           <input ref={uploadRef} type="file" multiple onChange={handleUpload} className="hidden" />
         </div>
@@ -521,10 +666,8 @@ export default function ServerFilesTab({ server }: { server: ServerView }) {
             type="checkbox"
             aria-label="Pilih semua"
             checked={allSelected}
-            disabled={!entries || entries.length === 0}
-            onChange={() =>
-              setSelected(allSelected || !entries ? new Set() : new Set(entries.map((e) => e.path)))
-            }
+            disabled={selectable.length === 0}
+            onChange={() => setSelected(allSelected ? new Set() : new Set(selectable.map((e) => e.path)))}
             className="w-3.5 h-3.5 accent-zinc-500"
           />
           <span>{entries ? `${entries.length} item` : 'Memuat...'}</span>
@@ -541,36 +684,71 @@ export default function ServerFilesTab({ server }: { server: ServerView }) {
         ) : entries && entries.length === 0 ? (
           <div className="py-10 px-4 text-center text-xs text-zinc-500">Folder kosong.</div>
         ) : (
-          entries?.map((entry) => (
-            <div
-              key={entry.path}
-              className="h-[53px] px-4 flex items-center gap-3 border-b last:border-b-0 border-zinc-200 dark:border-zinc-800 hover:bg-zinc-100/60 dark:hover:bg-zinc-900/60"
-            >
-              <input
-                type="checkbox"
-                aria-label={`Pilih ${entry.name}`}
-                checked={selected.has(entry.path)}
-                onChange={() => toggle(entry.path)}
-                className="w-3.5 h-3.5 accent-zinc-500"
-              />
-              {entry.type === 'dir' ? (
-                <Folder className="w-4 h-4 text-zinc-500 shrink-0" />
-              ) : (
-                <FileText className="w-4 h-4 text-zinc-500 shrink-0" />
-              )}
-              <button
-                type="button"
-                onClick={() => void openEntry(entry)}
-                className="font-mono text-xs flex-1 min-w-0 text-left truncate hover:underline cursor-pointer"
+          entries?.map((entry) => {
+            const locked = isProtectedPath(entry.path);
+            const zip = entry.type === 'file' && isZip(entry.name);
+            return (
+              <div
+                key={entry.path}
+                className={`h-[53px] px-4 flex items-center gap-3 border-b last:border-b-0 border-zinc-200 dark:border-zinc-800 ${
+                  locked
+                    ? 'bg-zinc-200/50 dark:bg-black/40 opacity-60'
+                    : 'hover:bg-zinc-100/60 dark:hover:bg-zinc-900/60'
+                }`}
+                title={locked ? 'Dilindungi: dipakai untuk menjalankan server' : undefined}
               >
-                {entry.name}
-              </button>
-              {entry.type === 'file' && (
-                <span className="text-[11px] font-mono text-zinc-500 shrink-0">{formatBytes(entry.size)}</span>
-              )}
-              <RowMenu entry={entry} onOpen={() => void openEntry(entry)} onDelete={() => void deleteEntries([entry])} />
-            </div>
-          ))
+                <input
+                  type="checkbox"
+                  aria-label={`Pilih ${entry.name}`}
+                  checked={selected.has(entry.path)}
+                  disabled={locked}
+                  onChange={() => toggle(entry.path)}
+                  className="w-3.5 h-3.5 accent-zinc-500 disabled:cursor-not-allowed"
+                />
+                {entry.type === 'dir' ? (
+                  <Folder className="w-4 h-4 text-zinc-500 shrink-0" />
+                ) : zip ? (
+                  <FileArchive className="w-4 h-4 text-amber-500 shrink-0" />
+                ) : (
+                  <FileText className="w-4 h-4 text-zinc-500 shrink-0" />
+                )}
+                <button
+                  type="button"
+                  onClick={() => void openEntry(entry)}
+                  className="font-mono text-xs flex-1 min-w-0 text-left truncate hover:underline cursor-pointer"
+                >
+                  {entry.name}
+                </button>
+                {locked && (
+                  <span className="shrink-0 inline-flex items-center gap-1 text-[10px] font-mono text-zinc-500">
+                    <Lock className="w-3 h-3" />
+                    <span className="hidden sm:inline">dilindungi</span>
+                  </span>
+                )}
+                {zip && (
+                  <button
+                    type="button"
+                    onClick={() => void extractZip(entry.path)}
+                    disabled={busy}
+                    className="shrink-0 h-7 px-2.5 rounded border border-amber-500/60 text-amber-600 dark:text-amber-400 text-[11px] font-medium inline-flex items-center gap-1 hover:bg-amber-500/10 cursor-pointer disabled:opacity-50"
+                  >
+                    <PackageOpen className="w-3.5 h-3.5" />
+                    <span>Extract</span>
+                  </button>
+                )}
+                {entry.type === 'file' && (
+                  <span className="text-[11px] font-mono text-zinc-500 shrink-0">{formatBytes(entry.size)}</span>
+                )}
+                <RowMenu
+                  entry={entry}
+                  locked={locked}
+                  onOpen={() => void openEntry(entry)}
+                  onExtract={() => void extractZip(entry.path)}
+                  onDelete={() => void deleteEntries([entry])}
+                />
+              </div>
+            );
+          })
         )}
       </div>
 

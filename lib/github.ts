@@ -333,6 +333,62 @@ export async function deleteFile(
   });
 }
 
+/** Ambil isi file (byte) lewat git blob API. Mendukung file sampai 100 MB. */
+export async function getBlob(repo: string, sha: string): Promise<Buffer> {
+  const data = await gh<{ content: string; encoding: string }>(`/repos/${repo}/git/blobs/${encodeURIComponent(sha)}`);
+  if (data.encoding !== 'base64') throw new GitHubError('Format blob tidak didukung.', 502);
+  return Buffer.from(data.content.replace(/\n/g, ''), 'base64');
+}
+
+/**
+ * Commit banyak file sekaligus (satu commit) lewat Git Data API.
+ * File yang sudah ada ditimpa.
+ */
+export async function commitFiles(
+  repo: string,
+  branch: string,
+  files: { path: string; data: Uint8Array }[],
+  message: string
+): Promise<{ commit: string }> {
+  const refPath = `heads/${encodePath(branch)}`;
+  const ref = await gh<{ object: { sha: string } }>(`/repos/${repo}/git/ref/${refPath}`);
+  const parent = ref.object.sha;
+  const parentCommit = await gh<{ tree: { sha: string } }>(`/repos/${repo}/git/commits/${parent}`);
+
+  const tree: { path: string; mode: '100644'; type: 'blob'; sha: string }[] = [];
+  let next = 0;
+  async function worker(): Promise<void> {
+    while (next < files.length) {
+      const f = files[next++];
+      const blob = await gh<{ sha: string }>(`/repos/${repo}/git/blobs`, {
+        method: 'POST',
+        body: { content: Buffer.from(f.data).toString('base64'), encoding: 'base64' },
+      });
+      tree.push({ path: f.path, mode: '100644', type: 'blob', sha: blob.sha });
+    }
+  }
+  await Promise.all(Array.from({ length: Math.min(6, files.length) }, worker));
+
+  const newTree = await gh<{ sha: string }>(`/repos/${repo}/git/trees`, {
+    method: 'POST',
+    body: { base_tree: parentCommit.tree.sha, tree },
+  });
+  const commit = await gh<{ sha: string }>(`/repos/${repo}/git/commits`, {
+    method: 'POST',
+    body: { message, tree: newTree.sha, parents: [parent] },
+  });
+  try {
+    await gh(`/repos/${repo}/git/refs/${refPath}`, { method: 'PATCH', body: { sha: commit.sha } });
+  } catch (err) {
+    if (err instanceof GitHubError && err.status === 422) {
+      throw new GitHubError('Branch berubah di GitHub saat extract. Coba lagi.', 409);
+    }
+    throw err;
+  }
+  invalidateRepo(repo);
+  return { commit: commit.sha };
+}
+
 // ---------- secrets ----------
 
 export async function listSecrets(repo: string): Promise<{ name: string; updatedAt: string }[]> {

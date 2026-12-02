@@ -7,20 +7,48 @@ export interface TemplateFile {
 
 const RUN_STEP_PY = `      - name: Jalanin bot
         run: |
-          timeout 345m python main.py && code=0 || code=$?
+          cmd="$START_CMD"
+          if [ -z "$cmd" ]; then
+            for f in main.py bot.py app.py index.py run.py; do
+              if [ -f "$f" ]; then cmd="python $f"; break; fi
+            done
+          fi
+          if [ -z "$cmd" ]; then
+            echo "File bot tidak ketemu (main.py, bot.py, app.py, index.py, run.py). Upload file bot atau isi secret START_CMD."
+            exit 1
+          fi
+          echo "Menjalankan: $cmd"
+          timeout 345m bash -c "$cmd" && code=0 || code=$?
           # 124 = kena batas waktu (normal, dinyalakan lagi oleh langkah di bawah)
           if [ "$code" -ne 0 ] && [ "$code" -ne 124 ]; then exit "$code"; fi
         env:
           TOKEN: \${{ secrets.TOKEN }}
+          START_CMD: \${{ secrets.START_CMD }}
 `;
 
 const RUN_STEP_NODE = `      - name: Jalanin bot
         run: |
-          timeout 345m node index.js && code=0 || code=$?
+          cmd="$START_CMD"
+          if [ -z "$cmd" ]; then
+            if [ -f package.json ] && grep -q '"start"' package.json; then
+              cmd="npm start"
+            else
+              for f in index.js main.js bot.js app.js; do
+                if [ -f "$f" ]; then cmd="node $f"; break; fi
+              done
+            fi
+          fi
+          if [ -z "$cmd" ]; then
+            echo "File bot tidak ketemu (index.js, main.js, bot.js, app.js, atau script start di package.json). Upload file bot atau isi secret START_CMD."
+            exit 1
+          fi
+          echo "Menjalankan: $cmd"
+          timeout 345m bash -c "$cmd" && code=0 || code=$?
           # 124 = kena batas waktu (normal, dinyalakan lagi oleh langkah di bawah)
           if [ "$code" -ne 0 ] && [ "$code" -ne 124 ]; then exit "$code"; fi
         env:
           TOKEN: \${{ secrets.TOKEN }}
+          START_CMD: \${{ secrets.START_CMD }}
 `;
 
 const RESTART_STEP = `
@@ -73,9 +101,14 @@ const PYTHON_FILES: TemplateFile[] = [
       `      - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
-          cache: pip
 
-      - run: pip install -r requirements.txt
+      - name: Pasang requirements
+        run: |
+          if [ -f requirements.txt ]; then
+            pip install -r requirements.txt
+          else
+            echo "Tidak ada requirements.txt, dilewati."
+          fi
 
 ` +
       RUN_STEP_PY +
@@ -112,9 +145,14 @@ const NODE_FILES: TemplateFile[] = [
       `      - uses: actions/setup-node@v4
         with:
           node-version: 20
-          cache: npm
 
-      - run: npm install
+      - name: Pasang paket
+        run: |
+          if [ -f package.json ]; then
+            npm install
+          else
+            echo "Tidak ada package.json, dilewati."
+          fi
 
 ` +
       RUN_STEP_NODE +

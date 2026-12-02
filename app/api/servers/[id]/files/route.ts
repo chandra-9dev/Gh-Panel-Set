@@ -1,6 +1,8 @@
 import { NextRequest } from 'next/server';
 import { handle, HttpError, readJson } from '@/lib/guards';
-import { deleteFile, listContents, putFile } from '@/lib/github';
+import { unzipSync } from 'fflate';
+import { commitFiles, deleteFile, getBlob, listContents, putFile } from '@/lib/github';
+import { isInsideGithubDir, isProtectedPath, PROTECTED_REASON } from '@/lib/protect';
 import { requireServer } from '@/lib/servers';
 import type { ServerRecord } from '@/lib/db';
 import type { FileContent, FileEntry } from '@/lib/types';
@@ -11,7 +13,10 @@ export const dynamic = 'force-dynamic';
 
 type Ctx = { params: Promise<{ id: string }> };
 
-const MAX_UPLOAD_BASE64 = 10 * 1024 * 1024;
+const MAX_UPLOAD_BASE64 = 28 * 1024 * 1024;
+const MAX_ZIP_BYTES = 25 * 1024 * 1024;
+const MAX_UNZIPPED_BYTES = 80 * 1024 * 1024;
+const MAX_ZIP_FILES = 1000;
 const MAX_DELETE_FILES = 50;
 
 function safePath(input: unknown, opts: { allowRoot: boolean }): string {
@@ -80,6 +85,7 @@ export async function POST(req: NextRequest, ctx: Ctx) {
       path?: unknown;
       content?: unknown;
       contentBase64?: unknown;
+      dest?: unknown;
     }>(req);
     const path = safePath(body.path, { allowRoot: false });
 
@@ -92,12 +98,74 @@ export async function POST(req: NextRequest, ctx: Ctx) {
       return { ok: true };
     }
 
+    if (body.kind === 'extract') {
+      const zipPath = path;
+      if (!/\.zip$/i.test(zipPath)) throw new HttpError(400, 'Hanya file .zip yang bisa di-extract.');
+      const destRaw = typeof body.dest === 'string' ? body.dest.trim() : '';
+      const destClean = destRaw === '' || destRaw === '.' || destRaw === './' ? '' : cleanRepoPath(destRaw);
+      if (destClean === null) throw new HttpError(400, 'Folder tujuan tidak valid.');
+      if (destClean !== '' && isProtectedPath(destClean)) throw new HttpError(403, PROTECTED_REASON);
+      if (isInsideGithubDir(destClean)) throw new HttpError(403, 'Tidak bisa extract ke dalam .github.');
+
+      const listed = await listContents(rec.repo, zipPath, rec.ref);
+      if (listed.kind !== 'file') throw new HttpError(400, 'Path ini folder, bukan file zip.');
+      if (listed.file.size > MAX_ZIP_BYTES) throw new HttpError(413, 'Zip terlalu besar (maks 25 MB).');
+      const zipBytes = await getBlob(rec.repo, listed.file.sha);
+
+      let total = 0;
+      let count = 0;
+      let entries: Record<string, Uint8Array>;
+      try {
+        entries = unzipSync(new Uint8Array(zipBytes), {
+          filter: (f) => {
+            if (f.name.endsWith('/')) return false;
+            count += 1;
+            total += f.originalSize;
+            if (count > MAX_ZIP_FILES) throw new HttpError(413, `Terlalu banyak file di zip (maks ${MAX_ZIP_FILES}).`);
+            if (total > MAX_UNZIPPED_BYTES) throw new HttpError(413, 'Isi zip terlalu besar setelah di-extract (maks 80 MB).');
+            return true;
+          },
+        });
+      } catch (err) {
+        if (err instanceof HttpError) throw err;
+        throw new HttpError(400, 'Zip rusak, terenkripsi, atau formatnya tidak didukung.');
+      }
+
+      const files: { path: string; data: Uint8Array }[] = [];
+      const seen = new Set<string>();
+      let skipped = 0;
+      for (const [name, data] of Object.entries(entries)) {
+        const rel = cleanRepoPath(name);
+        const base = rel ? rel.split('/').pop() ?? '' : '';
+        if (
+          !rel ||
+          rel.startsWith('__MACOSX/') ||
+          base === '.DS_Store' ||
+          base === 'Thumbs.db'
+        ) {
+          skipped += 1;
+          continue;
+        }
+        const full = destClean ? `${destClean}/${rel}` : rel;
+        if (full.length > 300 || isInsideGithubDir(full) || seen.has(full)) {
+          skipped += 1;
+          continue;
+        }
+        seen.add(full);
+        files.push({ path: full, data });
+      }
+      if (files.length === 0) throw new HttpError(400, 'Tidak ada file yang bisa di-extract dari zip ini.');
+
+      await commitFiles(rec.repo, rec.ref, files, `panel: extract ${zipPath}${destClean ? ` ke ${destClean}` : ''}`);
+      return { ok: true, extracted: files.length, skipped };
+    }
+
     if (body.kind === 'upload') {
       if (typeof body.contentBase64 !== 'string' || body.contentBase64.length === 0) {
         throw new HttpError(400, 'Isi file kosong.');
       }
       if (body.contentBase64.length > MAX_UPLOAD_BASE64) {
-        throw new HttpError(413, 'File terlalu besar (maks sekitar 7 MB).');
+        throw new HttpError(413, 'File terlalu besar (maks 20 MB).');
       }
       const res = await putFile(rec.repo, path, {
         message: `panel: upload ${path}`,
@@ -170,6 +238,7 @@ export async function DELETE(req: NextRequest, ctx: Ctx) {
     const targets: FileToDelete[] = [];
     for (const raw of body.items as { path?: unknown; type?: unknown; sha?: unknown }[]) {
       const path = safePath(raw?.path, { allowRoot: false });
+      if (isProtectedPath(path)) throw new HttpError(403, `${path}: ${PROTECTED_REASON}`);
       if (raw.type === 'dir') {
         await collectFiles(rec, path, targets);
       } else if (typeof raw.sha === 'string' && raw.sha) {
@@ -178,6 +247,9 @@ export async function DELETE(req: NextRequest, ctx: Ctx) {
         await collectFiles(rec, path, targets);
       }
     }
+
+    const guarded = targets.find((t) => isProtectedPath(t.path));
+    if (guarded) throw new HttpError(403, `${guarded.path}: ${PROTECTED_REASON}`);
 
     if (targets.length > MAX_DELETE_FILES) {
       throw new HttpError(413, `Terlalu banyak file (maks ${MAX_DELETE_FILES} sekali hapus).`);
