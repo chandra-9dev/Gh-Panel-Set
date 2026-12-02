@@ -22,6 +22,7 @@ export interface ServerView {
   repo: string;
   workflow: string;
   ref: string;
+  startCmd: string | null;
   runtime: Runtime;
   language: string | null;
   isPrivate: boolean | null;

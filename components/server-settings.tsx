@@ -2,7 +2,7 @@
 
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { useRouter } from 'next/navigation';
-import { KeyRound, Trash2 } from 'lucide-react';
+import { KeyRound, Pencil, RotateCcw, Terminal, Trash2 } from 'lucide-react';
 import { apiFetch, errorMessage } from '@/lib/api';
 import { formatDateTime } from '@/lib/format';
 import { confirmDialog, showErrorToast, showSuccessToast } from '@/lib/toast';
@@ -68,6 +68,30 @@ export default function ServerSettingsTab({ server }: { server: ServerView }) {
     return () => clearTimeout(timer);
   }, [name, repo, workflow, ref, base, upsertServer]);
 
+  // startup command
+  const [startCmd, setStartCmd] = useState<string | null>(server.startCmd ?? null);
+  const [cmdEditing, setCmdEditing] = useState(false);
+  const [cmdDraft, setCmdDraft] = useState('');
+  const [cmdBusy, setCmdBusy] = useState(false);
+
+  async function saveStartup(command: string) {
+    setCmdBusy(true);
+    try {
+      const res = await apiFetch<{ startCmd: string | null }>(`${base}/startup`, {
+        method: 'PUT',
+        body: JSON.stringify({ command }),
+      });
+      setStartCmd(res.startCmd);
+      setCmdEditing(false);
+      showSuccessToast(res.startCmd ? 'Startup command disimpan' : 'Kembali ke default', 'Berlaku saat Start berikutnya.');
+      void loadSecrets();
+    } catch (err) {
+      showErrorToast('Gagal menyimpan startup command', errorMessage(err));
+    } finally {
+      setCmdBusy(false);
+    }
+  }
+
   // secrets
   const [secrets, setSecrets] = useState<SecretInfo[] | null>(null);
   const [secretsError, setSecretsError] = useState<string | null>(null);
@@ -99,6 +123,7 @@ export default function ServerSettingsTab({ server }: { server: ServerView }) {
         body: JSON.stringify({ name: secretName, value: secretValue }),
       });
       showSuccessToast('Secret disimpan', secretName.toUpperCase());
+      if (secretName.trim().toUpperCase() === 'START_CMD') setStartCmd(secretValue.slice(0, 1000));
       setSecretValue('');
       await loadSecrets();
     } catch (err) {
@@ -119,6 +144,7 @@ export default function ServerSettingsTab({ server }: { server: ServerView }) {
     try {
       await apiFetch(`${base}/secrets`, { method: 'DELETE', body: JSON.stringify({ name: secret.name }) });
       showSuccessToast('Secret dihapus', secret.name);
+      if (secret.name === 'START_CMD') setStartCmd(null);
       await loadSecrets();
     } catch (err) {
       showErrorToast('Gagal menghapus secret', errorMessage(err));
@@ -208,6 +234,96 @@ export default function ServerSettingsTab({ server }: { server: ServerView }) {
             </div>
           </div>
           {saveError && <p className="text-xs text-red-500">{saveError}</p>}
+        </div>
+      </section>
+
+      <section className={sectionClass}>
+        <div className="px-4 sm:px-5 min-h-12 py-2 flex flex-wrap items-center justify-between gap-2 border-b border-zinc-200 dark:border-zinc-800">
+          <div>
+            <h2 className="text-xs font-semibold uppercase tracking-wider text-zinc-700 dark:text-zinc-300">
+              Startup Command
+            </h2>
+            <p className="text-[11px] text-zinc-500">Dijalankan saat tombol Start ditekan.</p>
+          </div>
+          {!cmdEditing && (
+            <div className="flex items-center gap-2">
+              {startCmd && (
+                <button
+                  type="button"
+                  disabled={cmdBusy}
+                  onClick={() => void saveStartup('')}
+                  className="h-8 px-3 rounded border border-zinc-300 dark:border-zinc-700 text-xs font-medium inline-flex items-center gap-1.5 hover:bg-zinc-100 dark:hover:bg-zinc-800 cursor-pointer disabled:opacity-50"
+                >
+                  <RotateCcw className="w-3.5 h-3.5" />
+                  <span>Default</span>
+                </button>
+              )}
+              <button
+                type="button"
+                onClick={() => {
+                  setCmdDraft(startCmd ?? '');
+                  setCmdEditing(true);
+                }}
+                className="h-8 px-3 rounded border border-zinc-300 dark:border-zinc-700 text-xs font-medium inline-flex items-center gap-1.5 hover:bg-zinc-100 dark:hover:bg-zinc-800 cursor-pointer"
+              >
+                <Pencil className="w-3.5 h-3.5" />
+                <span>Edit</span>
+              </button>
+            </div>
+          )}
+        </div>
+        <div className="p-4 sm:p-5 space-y-3">
+          {cmdEditing ? (
+            <form
+              onSubmit={(e) => {
+                e.preventDefault();
+                void saveStartup(cmdDraft);
+              }}
+              className="space-y-3"
+            >
+              <input
+                value={cmdDraft}
+                onChange={(e) => setCmdDraft(e.target.value)}
+                maxLength={1000}
+                autoFocus
+                spellCheck={false}
+                autoComplete="off"
+                placeholder="contoh: npm install && npm start"
+                aria-label="Startup command"
+                className={`${inputClass} font-mono`}
+              />
+              <div className="flex items-center justify-end gap-2">
+                <button
+                  type="button"
+                  onClick={() => setCmdEditing(false)}
+                  className="h-8 px-3 rounded border border-zinc-300 dark:border-zinc-700 text-xs font-medium hover:bg-zinc-100 dark:hover:bg-zinc-800 cursor-pointer"
+                >
+                  Batal
+                </button>
+                <button
+                  type="submit"
+                  disabled={cmdBusy}
+                  className="h-8 px-3.5 rounded bg-zinc-900 dark:bg-zinc-100 text-white dark:text-zinc-900 text-xs font-medium disabled:opacity-50 cursor-pointer"
+                >
+                  {cmdBusy ? 'Menyimpan...' : 'Simpan'}
+                </button>
+              </div>
+            </form>
+          ) : (
+            <div className="rounded-md bg-[#09090B] border border-zinc-800 px-3 py-2.5 flex items-center gap-2 font-mono text-xs text-zinc-100 overflow-x-auto">
+              <Terminal className="w-3.5 h-3.5 text-zinc-500 shrink-0" />
+              {startCmd ? (
+                <span className="whitespace-pre">{startCmd}</span>
+              ) : (
+                <span className="text-zinc-500 whitespace-pre">Default: cari file bot otomatis (main.py, index.js, npm start)</span>
+              )}
+            </div>
+          )}
+          <p className="text-[11px] leading-relaxed text-zinc-500">
+            Satu baris. Sambung beberapa perintah dengan <span className="font-mono">&amp;&amp;</span>. Dijalankan dari folder repo
+            setelah runtime dan paket terpasang. Kosong atau Default = deteksi otomatis. Disimpan sebagai secret{' '}
+            <span className="font-mono">START_CMD</span>.
+          </p>
         </div>
       </section>
 

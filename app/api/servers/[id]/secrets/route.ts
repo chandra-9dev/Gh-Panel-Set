@@ -1,5 +1,7 @@
 import { NextRequest } from 'next/server';
 import { handle, HttpError, readJson } from '@/lib/guards';
+import { actor } from '@/lib/ctx';
+import { updateServer } from '@/lib/db';
 import { deleteSecret, listSecrets, setSecret } from '@/lib/github';
 import { requireServer } from '@/lib/servers';
 import { SECRET_RE } from '@/lib/validate';
@@ -38,6 +40,7 @@ export async function PUT(req: NextRequest, ctx: Ctx) {
     }
     if (body.value.length > 48 * 1024) throw new HttpError(413, 'Nilai secret terlalu besar (maks 48 KB).');
     await setSecret(rec.repo, name, body.value);
+    if (name === 'START_CMD') await updateServer(rec.id, actor().id, { startCmd: body.value.slice(0, 1000) });
     return { ok: true, name };
   });
 }
@@ -49,6 +52,7 @@ export async function DELETE(req: NextRequest, ctx: Ctx) {
     const body = await readJson<{ name?: unknown }>(req);
     const name = secretName(body.name);
     await deleteSecret(rec.repo, name);
+    if (name === 'START_CMD') await updateServer(rec.id, actor().id, { startCmd: '' });
     return { ok: true };
   });
 }

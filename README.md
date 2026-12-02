@@ -8,6 +8,7 @@ lalu repo dan GitHub Actions milik user itu jadi **server-nya**. Panel bukan VPS
 - **Masuk dengan GitHub** (OAuth). Banyak user, tiap user hanya melihat server miliknya.
 - **Daftar Server**, **Buat Server** (repo baru + workflow + contoh bot, atau hubungkan repo yang ada).
 - **Console**: Start / Restart / Stop / Kill, log run (polling), uptime, riwayat run.
+- **Startup Command** (Pengaturan): perintah yang dijalankan saat Start. Disimpan sebagai secret `START_CMD`, kosong = deteksi otomatis.
 - **File Manager**: edit (Ctrl+S = commit), file/folder baru, upload + drag & drop, import zip + tombol Extract (satu commit), hapus massal. `.github`, `.github/workflows`, dan `vps.yml` dikunci (tidak bisa dihapus; zip tidak menimpa isi `.github/`).
 - **Pengaturan**: ganti nama/repo/workflow/branch, kelola **Secrets** (mis. `TOKEN`), hapus dari panel.
 - **Resource GitHub**: akun, rate limit, scope, batas Actions.

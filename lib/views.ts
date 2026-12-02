@@ -18,6 +18,7 @@ export async function buildServerView(rec: ServerRecord): Promise<ServerView> {
     repo: rec.repo,
     workflow: rec.workflow,
     ref: rec.ref,
+    startCmd: rec.startCmd ?? null,
     runtime: 'other',
     language: null,
     isPrivate: null,

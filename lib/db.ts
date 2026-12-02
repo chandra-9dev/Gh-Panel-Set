@@ -10,6 +10,8 @@ export interface ServerRecord {
   repo: string;
   workflow: string;
   ref: string;
+  /** Perintah jalan (disalin dari secret START_CMD supaya bisa ditampilkan). */
+  startCmd?: string;
   createdAt: string;
 }
 
@@ -96,7 +98,7 @@ export function addServer(input: Omit<ServerRecord, 'id' | 'createdAt'>): Promis
 export function updateServer(
   id: string,
   ownerId: string,
-  patch: Partial<Pick<ServerRecord, 'name' | 'repo' | 'workflow' | 'ref'>>
+  patch: Partial<Pick<ServerRecord, 'name' | 'repo' | 'workflow' | 'ref' | 'startCmd'>>
 ): Promise<ServerRecord | null> {
   return mutate((db) => {
     const idx = db.servers.findIndex((s) => s.id === id && s.ownerId === ownerId);
