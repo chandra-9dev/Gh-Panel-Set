@@ -184,6 +184,8 @@ interface EditorState {
 
 export default function ServerFilesTab({ server }: { server: ServerView }) {
   const base = `/api/servers/${encodeURIComponent(server.id)}`;
+  // File lokal tidak pakai workflow GitHub, jadi tidak ada yang perlu dikunci.
+  const isLocked = (p: string) => !server.localFiles && isProtectedPath(p);
   const [path, setPath] = useState('');
   const [entries, setEntries] = useState<FileEntry[] | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -508,7 +510,7 @@ export default function ServerFilesTab({ server }: { server: ServerView }) {
   }
 
   async function deleteEntries(items: FileEntry[]) {
-    items = items.filter((i) => !isProtectedPath(i.path));
+    items = items.filter((i) => !isLocked(i.path));
     if (items.length === 0) return;
     const ok = await confirmDialog({
       title: items.length === 1 ? `Hapus ${items[0].name}?` : `Hapus ${items.length} item?`,
@@ -668,7 +670,7 @@ export default function ServerFilesTab({ server }: { server: ServerView }) {
   }
 
   // ---------- daftar ----------
-  const selectable = entries ? entries.filter((e) => !isProtectedPath(e.path)) : [];
+  const selectable = entries ? entries.filter((e) => !isLocked(e.path)) : [];
   const allSelected = selectable.length > 0 && selected.size === selectable.length;
 
   return (
@@ -801,7 +803,7 @@ export default function ServerFilesTab({ server }: { server: ServerView }) {
           <div className="py-10 px-4 text-center text-xs text-text-tertiary">Folder kosong.</div>
         ) : (
           entries?.map((entry) => {
-            const locked = isProtectedPath(entry.path);
+            const locked = isLocked(entry.path);
             const zip = entry.type === 'file' && isZip(entry.name);
             return (
               <div
