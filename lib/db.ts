@@ -16,6 +16,8 @@ export interface ServerRecord {
   mode?: 'actions' | 'agent';
   /** Token agent, dienkripsi (kunci dari SESSION_SECRET). */
   agentTokenEnc?: string;
+  /** Mode agent: file disimpan di komputer/HP (folder bot), bukan di GitHub. */
+  localFiles?: boolean;
   createdAt: string;
 }
 
@@ -106,7 +108,7 @@ export function addServer(input: Omit<ServerRecord, 'id' | 'createdAt'>): Promis
 export function updateServer(
   id: string,
   ownerId: string,
-  patch: Partial<Pick<ServerRecord, 'name' | 'repo' | 'workflow' | 'ref' | 'startCmd' | 'mode' | 'agentTokenEnc'>>
+  patch: Partial<Pick<ServerRecord, 'name' | 'repo' | 'workflow' | 'ref' | 'startCmd' | 'mode' | 'agentTokenEnc' | 'localFiles'>>
 ): Promise<ServerRecord | null> {
   return mutate((db) => {
     const idx = db.servers.findIndex((s) => s.id === id && s.ownerId === ownerId);

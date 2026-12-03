@@ -34,7 +34,7 @@ export async function POST(req: NextRequest, ctx: Ctx) {
       }
       const state = agentStatus(rec.id);
       const running = state === 'running' || state === 'starting';
-      const launch = { repo: rec.repo, ref: rec.ref, startCmd: rec.startCmd || null };
+      const launch = { repo: rec.repo, ref: rec.ref, startCmd: rec.startCmd || null, local: rec.localFiles === true };
       if (action === 'start') {
         if (running) throw new HttpError(409, 'Server sudah berjalan atau sedang dimulai.');
         resetLog(rec.id);

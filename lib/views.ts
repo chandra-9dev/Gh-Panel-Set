@@ -32,6 +32,7 @@ export async function buildServerView(rec: ServerRecord): Promise<ServerView> {
     error: null,
     mode: rec.mode === 'agent' ? 'agent' : 'actions',
     agent: null,
+    localFiles: rec.mode === 'agent' && rec.localFiles === true,
   };
 
   if (rec.mode === 'agent') {
@@ -41,6 +42,7 @@ export async function buildServerView(rec: ServerRecord): Promise<ServerView> {
     base.run = runs[0] ?? null;
     base.status = agentStatus(rec.id);
     base.uptimeSeconds = agentUptime(rec.id);
+    if (base.localFiles) return base; // file lokal: tidak perlu baca GitHub
     try {
       const repo = await getRepo(rec.repo);
       base.runtime = runtimeFromLanguage(repo.language);

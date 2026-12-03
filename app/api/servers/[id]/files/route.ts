@@ -7,6 +7,7 @@ import { requireServer } from '@/lib/servers';
 import type { ServerRecord } from '@/lib/db';
 import type { FileContent, FileEntry } from '@/lib/types';
 import { cleanRepoPath } from '@/lib/validate';
+import { isLocal, localDelete, localGet, localPost, localPut } from '@/lib/local-files';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -36,6 +37,7 @@ export async function GET(req: NextRequest, ctx: Ctx) {
     const { id } = await ctx.params;
     const rec = await requireServer(id);
     const path = safePath(req.nextUrl.searchParams.get('path') ?? '', { allowRoot: true });
+    if (isLocal(rec)) return localGet(rec, path);
     const result = await listContents(rec.repo, path, rec.ref);
 
     if (result.kind === 'dir') {
@@ -88,6 +90,7 @@ export async function POST(req: NextRequest, ctx: Ctx) {
       dest?: unknown;
     }>(req);
     const path = safePath(body.path, { allowRoot: false });
+    if (isLocal(rec)) return localPost(rec, path, body);
 
     if (body.kind === 'folder') {
       await putFile(rec.repo, `${path}/.gitkeep`, {
@@ -197,6 +200,7 @@ export async function PUT(req: NextRequest, ctx: Ctx) {
     const path = safePath(body.path, { allowRoot: false });
     if (typeof body.content !== 'string') throw new HttpError(400, 'Isi file wajib berupa teks.');
     if (typeof body.sha !== 'string' || !body.sha) throw new HttpError(400, 'sha file wajib ada.');
+    if (isLocal(rec)) return localPut(rec, path, body.content);
     const res = await putFile(rec.repo, path, {
       message: message(body.message, `panel: update ${path}`),
       contentBase64: Buffer.from(body.content, 'utf8').toString('base64'),
@@ -233,6 +237,11 @@ export async function DELETE(req: NextRequest, ctx: Ctx) {
     const body = await readJson<{ items?: unknown }>(req);
     if (!Array.isArray(body.items) || body.items.length === 0 || body.items.length > 50) {
       throw new HttpError(400, 'Daftar item tidak valid.');
+    }
+
+    if (isLocal(rec)) {
+      const paths = (body.items as { path?: unknown }[]).map((i) => safePath(i?.path, { allowRoot: false }));
+      return localDelete(rec, paths);
     }
 
     const targets: FileToDelete[] = [];

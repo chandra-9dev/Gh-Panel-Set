@@ -17,7 +17,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 
-const VERSION = '1.2.0';
+const VERSION = '1.3.0';
 const isWin = process.platform === 'win32';
 
 // ---------- argumen ----------
@@ -581,7 +581,12 @@ function launch(cmd) {
     runEvents.push({ phase: 'start' });
     try {
       fs.mkdirSync(dir, { recursive: true });
-      await syncRepo(cmd);
+      if (cmd.local) {
+        note('Mode file lokal: pakai file di folder bot (tanpa GitHub).');
+        if (fs.readdirSync(dir).length === 0) note('Folder bot masih kosong. Upload file di File Manager.');
+      } else {
+        await syncRepo(cmd);
+      }
       if (!me.stopping) await installDeps();
       if (!me.stopping) {
         const command = fixPython(cmd.startCmd || detectCommand() || '');
@@ -617,6 +622,164 @@ function stopJob(signal) {
   }
 }
 
+// ---------- file lokal: File Manager panel -> folder bot ----------
+const FS_MAX_READ = 5 * 1024 * 1024;
+
+function fsSafe(rel) {
+  const raw = String(rel ?? '');
+  const parts = raw.split('/').filter(Boolean);
+  if (raw.includes('\\') || parts.some((x) => x === '.' || x === '..')) throw new Error('Path tidak valid.');
+  const root = path.resolve(dir);
+  const abs = path.resolve(root, ...parts);
+  if (abs !== root && !abs.startsWith(root + path.sep)) throw new Error('Path di luar folder bot.');
+  // jangan ikuti symlink keluar dari folder bot
+  let probe = abs;
+  while (probe !== root && !fs.existsSync(probe)) probe = path.dirname(probe);
+  const real = fs.realpathSync(probe);
+  const realRoot = fs.realpathSync(root);
+  if (real !== realRoot && !real.startsWith(realRoot + path.sep)) throw new Error('Path di luar folder bot.');
+  return { abs, root, isRoot: abs === root };
+}
+
+function fsRun(op, args) {
+  fs.mkdirSync(dir, { recursive: true });
+  switch (op) {
+    case 'list': {
+      const { abs } = fsSafe(args.path);
+      if (!fs.existsSync(abs)) {
+        if (!args.path) return { kind: 'dir', entries: [] };
+        throw new Error('Path tidak ditemukan.');
+      }
+      const st = fs.statSync(abs);
+      if (st.isDirectory()) {
+        const entries = [];
+        for (const d of fs.readdirSync(abs, { withFileTypes: true }).slice(0, 2000)) {
+          try {
+            const s = fs.statSync(path.join(abs, d.name));
+            entries.push({ name: d.name, type: s.isDirectory() ? 'dir' : 'file', size: s.isDirectory() ? 0 : s.size, mtimeMs: s.mtimeMs });
+          } catch {
+            // symlink rusak, lewati
+          }
+        }
+        return { kind: 'dir', entries };
+      }
+      return { kind: 'file', size: st.size, mtimeMs: st.mtimeMs, base64: st.size <= FS_MAX_READ ? fs.readFileSync(abs).toString('base64') : null };
+    }
+    case 'read': {
+      const { abs } = fsSafe(args.path);
+      const st = fs.statSync(abs);
+      if (!st.isFile()) throw new Error('Path ini bukan file.');
+      const max = Math.min(Number(args.maxBytes) || FS_MAX_READ, 26 * 1024 * 1024);
+      return { size: st.size, base64: st.size <= max ? fs.readFileSync(abs).toString('base64') : null };
+    }
+    case 'write': {
+      const { abs, isRoot } = fsSafe(args.path);
+      if (isRoot) throw new Error('Path wajib diisi.');
+      fs.mkdirSync(path.dirname(abs), { recursive: true });
+      fs.writeFileSync(abs, Buffer.from(String(args.base64 ?? ''), 'base64'));
+      const st = fs.statSync(abs);
+      return { size: st.size, mtimeMs: st.mtimeMs };
+    }
+    case 'writeMany': {
+      let n = 0;
+      for (const f of Array.isArray(args.files) ? args.files : []) {
+        const { abs, isRoot } = fsSafe(f?.path);
+        if (isRoot) continue;
+        fs.mkdirSync(path.dirname(abs), { recursive: true });
+        fs.writeFileSync(abs, Buffer.from(String(f.base64 ?? ''), 'base64'));
+        n += 1;
+      }
+      return { written: n };
+    }
+    case 'mkdir': {
+      const { abs, isRoot } = fsSafe(args.path);
+      if (isRoot) throw new Error('Path wajib diisi.');
+      fs.mkdirSync(abs, { recursive: true });
+      return { ok: true };
+    }
+    case 'delete': {
+      let n = 0;
+      for (const p of Array.isArray(args.paths) ? args.paths : []) {
+        const { abs, isRoot } = fsSafe(p);
+        if (isRoot) throw new Error('Folder bot tidak bisa dihapus.');
+        fs.rmSync(abs, { recursive: true, force: true });
+        n += 1;
+      }
+      return { deleted: n };
+    }
+    default:
+      throw new Error('Operasi file tidak dikenal.');
+  }
+}
+
+// ---------- tes kecepatan (jalan di perangkat ini, lewat speed.cloudflare.com) ----------
+async function runSpeedTest() {
+  const base = 'https://speed.cloudflare.com';
+  const r1 = (v) => Math.round(v * 10) / 10;
+
+  const pings = [];
+  for (let i = 0; i < 4; i++) {
+    try {
+      const t0 = performance.now();
+      const res = await fetch(`${base}/__down?bytes=0`, { cache: 'no-store', signal: AbortSignal.timeout(5000) });
+      await res.arrayBuffer();
+      pings.push(performance.now() - t0);
+    } catch {
+      // coba lagi
+    }
+  }
+  if (pings.length === 0) throw new Error('Tidak bisa menjangkau speed.cloudflare.com. Cek internet perangkat.');
+  const pingMs = r1(Math.min(...(pings.length > 1 ? pings.slice(1) : pings))); // percobaan pertama = handshake
+
+  let downMbps = null;
+  try {
+    const t0 = performance.now();
+    const res = await fetch(`${base}/__down?bytes=25000000`, { cache: 'no-store', signal: AbortSignal.timeout(15_000) });
+    let bytes = 0;
+    for await (const chunk of res.body) {
+      bytes += chunk.length;
+      if (performance.now() - t0 > 8000) break;
+    }
+    downMbps = r1((bytes * 8) / ((performance.now() - t0) / 1000) / 1e6);
+  } catch {
+    // unduh gagal, biarkan kosong
+  }
+
+  let upMbps = null;
+  try {
+    const body = Buffer.alloc(6 * 1024 * 1024, 97);
+    const t0 = performance.now();
+    const res = await fetch(`${base}/__up`, {
+      method: 'POST',
+      body,
+      headers: { 'content-type': 'application/octet-stream' },
+      signal: AbortSignal.timeout(20_000),
+    });
+    await res.arrayBuffer();
+    upMbps = r1((body.length * 8) / ((performance.now() - t0) / 1000) / 1e6);
+  } catch {
+    // unggah gagal, biarkan kosong
+  }
+
+  return { pingMs, downMbps, upMbps, server: 'Cloudflare' };
+}
+
+async function fsHandle(cmd) {
+  let out;
+  try {
+    const data = cmd.op === 'speedtest' ? await runSpeedTest() : fsRun(cmd.op, cmd.args ?? {});
+    out = { reqId: cmd.reqId, ok: true, data };
+  } catch (err) {
+    out = { reqId: cmd.reqId, ok: false, error: err?.message || 'Operasi file gagal.' };
+  }
+  try {
+    await api('/api/agent/fs', out, 60_000);
+  } catch (err) {
+    if (err instanceof AuthError) fatal(err.message);
+    // panel tidak terjangkau: permintaan akan kedaluwarsa di panel
+  }
+}
+
 async function handle(cmd) {
   switch (cmd.type) {
     case 'start':
@@ -642,6 +805,9 @@ async function handle(cmd) {
       break;
     case 'shutdown':
       void shutdown();
+      break;
+    case 'fs':
+      void fsHandle(cmd);
       break;
     default:
       break;

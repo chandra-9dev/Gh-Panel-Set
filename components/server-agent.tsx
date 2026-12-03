@@ -16,6 +16,7 @@ interface Info {
   mode: 'actions' | 'agent';
   agent: AgentInfo;
   token: string | null;
+  localFiles: boolean;
 }
 
 function CodeBlock({ text, label, copyText }: { text: string; label: string; copyText?: string }) {
@@ -56,6 +57,8 @@ export default function ServerAgentCard({ server }: { server: ServerView }) {
   const [loadError, setLoadError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [reveal, setReveal] = useState(false);
+  const [speedBusy, setSpeedBusy] = useState(false);
+  const [speed, setSpeed] = useState<{ pingMs: number | null; downMbps: number | null; upMbps: number | null } | null>(null);
   const [origin, setOrigin] = useState('https://alamat-panel');
 
   useEffect(() => {
@@ -79,7 +82,7 @@ export default function ServerAgentCard({ server }: { server: ServerView }) {
     return () => clearInterval(t);
   }, [load]);
 
-  async function act(action: 'enable' | 'token' | 'disable' | 'shutdown') {
+  async function act(action: 'enable' | 'token' | 'disable' | 'shutdown' | 'files-local' | 'files-github') {
     if (action === 'enable') {
       const ok = await confirmDialog({
         title: 'Pakai komputer sendiri?',
@@ -94,6 +97,14 @@ export default function ServerAgentCard({ server }: { server: ServerView }) {
         text: 'Token lama langsung tidak berlaku. Agent yang sedang jalan akan putus sampai kamu pakai token baru.',
         confirmText: 'Buat Token Baru',
         destructive: true,
+      });
+      if (!ok) return;
+    }
+    if (action === 'files-local') {
+      const ok = await confirmDialog({
+        title: 'Simpan file di komputer sendiri?',
+        text: 'File Manager akan membaca dan menulis folder bot di komputer atau HP (Termux), bukan GitHub. Token dan rahasia tidak masuk repo. Agent harus online dan versi v1.3.0 atau lebih baru. File yang sudah ada di GitHub tidak dipindah otomatis.',
+        confirmText: 'Pakai Lokal',
       });
       if (!ok) return;
     }
@@ -126,13 +137,33 @@ export default function ServerAgentCard({ server }: { server: ServerView }) {
             ? 'Token baru dibuat'
             : action === 'shutdown'
               ? 'Perintah mati dikirim ke agent'
-              : 'Kembali ke GitHub Actions'
+              : action === 'files-local'
+                ? 'File sekarang disimpan di komputermu'
+                : action === 'files-github'
+                  ? 'File kembali disimpan di GitHub'
+                  : 'Kembali ke GitHub Actions'
       );
       await load();
     } catch (err) {
       showErrorToast('Gagal', errorMessage(err));
     } finally {
       setBusy(false);
+    }
+  }
+
+  async function runSpeed() {
+    setSpeedBusy(true);
+    try {
+      setSpeed(
+        await apiFetch<{ pingMs: number | null; downMbps: number | null; upMbps: number | null }>(
+          `/api/servers/${encodeURIComponent(server.id)}/speedtest`,
+          { method: 'POST' }
+        )
+      );
+    } catch (err) {
+      showErrorToast('Tes kecepatan gagal', errorMessage(err));
+    } finally {
+      setSpeedBusy(false);
     }
   }
 
@@ -245,6 +276,50 @@ export default function ServerAgentCard({ server }: { server: ServerView }) {
               <pre className="rounded-control bg-[#09090B] border border-zinc-800 p-3 text-[11px] leading-5 font-mono text-zinc-100 overflow-x-auto">
                 {'TOKEN=token-bot-kamu\n# GH_TOKEN=token-github   (hanya kalau repo private)'}
               </pre>
+            </div>
+
+            <div className="space-y-1.5">
+              <div className="text-[11px] font-medium text-text-secondary">Tes kecepatan internet perangkat</div>
+              <div className="flex flex-wrap items-center gap-3">
+                <button type="button" disabled={speedBusy || !a?.online} onClick={() => void runSpeed()} className={btn}>
+                  {speedBusy ? 'Mengetes... (sekitar 20 detik)' : 'Tes kecepatan'}
+                </button>
+                {speed && (
+                  <span className="text-[11px] font-mono text-text-secondary">
+                    Ping {speed.pingMs ?? '—'} ms · Unduh {speed.downMbps ?? '—'} Mbps · Unggah {speed.upMbps ?? '—'} Mbps
+                  </span>
+                )}
+              </div>
+              <p className="text-[11px] text-text-tertiary">
+                Dites dari komputer atau HP tempat agent jalan, lewat speed.cloudflare.com. Memakai kuota data sekitar 30 MB.
+              </p>
+            </div>
+
+            <div className="space-y-1.5">
+              <div className="text-[11px] font-medium text-text-secondary">Tempat simpan file (File Manager)</div>
+              <div className="flex flex-wrap items-center gap-2">
+                <button
+                  type="button"
+                  disabled={busy || !info?.localFiles}
+                  onClick={() => void act('files-github')}
+                  className={`${btn} ${!info?.localFiles ? 'bg-fill-hover' : ''}`}
+                >
+                  GitHub
+                </button>
+                <button
+                  type="button"
+                  disabled={busy || info?.localFiles === true}
+                  onClick={() => void act('files-local')}
+                  className={`${btn} ${info?.localFiles ? 'bg-fill-hover' : ''}`}
+                >
+                  Komputer / Termux (lokal)
+                </button>
+              </div>
+              <p className="text-[11px] text-text-tertiary">
+                {info?.localFiles
+                  ? 'Aktif: file dikirim ke folder bot di komputermu. Tidak ada yang dibuat di GitHub.'
+                  : 'Pilih lokal kalau tidak mau file dibuat di GitHub (token dan rahasia tetap di komputermu).'}
+              </p>
             </div>
 
             <ul className="text-[11px] leading-relaxed text-text-tertiary list-disc pl-4 space-y-1">

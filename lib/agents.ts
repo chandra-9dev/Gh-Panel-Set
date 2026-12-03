@@ -15,7 +15,7 @@ const ONLINE_MS = 45_000;
 const AUTH_TTL_MS = 30_000;
 const MAX_SAMPLES = 40;
 
-export type AgentCmdType = 'start' | 'stop' | 'kill' | 'restart' | 'stdin' | 'shutdown';
+export type AgentCmdType = 'start' | 'stop' | 'kill' | 'restart' | 'stdin' | 'shutdown' | 'fs';
 
 export interface AgentCmd {
   id: number;
@@ -25,6 +25,10 @@ export interface AgentCmd {
   repo?: string;
   ref?: string;
   startCmd?: string | null;
+  local?: boolean;
+  reqId?: string;
+  op?: string;
+  args?: Record<string, unknown>;
 }
 
 interface AgentRun {
@@ -299,7 +303,7 @@ export function readAgentConsole(rec: ServerRecord, after: number | null, gen: n
 
 export function enqueue(
   id: string,
-  cmd: { type: AgentCmdType; data?: string; repo?: string; ref?: string; startCmd?: string | null }
+  cmd: Omit<AgentCmd, 'id' | 'at'>
 ): void {
   const s = st(id);
   const now = Date.now();
@@ -346,4 +350,69 @@ export function forgetAgent(id: string): void {
   if (s) for (const wake of [...s.waiters]) wake();
   states.delete(id);
   dropAgentAuth();
+}
+
+// ---------- file lokal: panel minta, agent jawab ----------
+
+interface FsWait {
+  serverId: string;
+  resolve: (v: unknown) => void;
+  reject: (e: Error) => void;
+  timer: ReturnType<typeof setTimeout>;
+}
+
+const gfs = globalThis as unknown as { __ghpFs?: Map<string, FsWait> };
+const fsWaits = (gfs.__ghpFs ??= new Map<string, FsWait>());
+
+const FS_MIN_VERSION = [1, 3, 0];
+
+function versionOk(v: string | null): boolean {
+  if (!v) return false;
+  const p = v.split('.').map((n) => Number(n) || 0);
+  for (let i = 0; i < 3; i++) {
+    if ((p[i] ?? 0) !== FS_MIN_VERSION[i]) return (p[i] ?? 0) > FS_MIN_VERSION[i];
+  }
+  return true;
+}
+
+/** Suruh agent mengerjakan operasi file di folder bot, lalu tunggu hasilnya. */
+export function fsCall<T = unknown>(
+  id: string,
+  op: string,
+  args: Record<string, unknown>,
+  timeoutMs = 30_000
+): Promise<T> {
+  const s = st(id);
+  if (!isOnline(s)) {
+    throw new HttpError(409, 'Agent belum tersambung. Jalankan agent di komputer atau Termux dulu.');
+  }
+  if (!versionOk(s.version)) {
+    throw new HttpError(409, 'Agent terlalu lama. Unduh agent.mjs terbaru (v1.3.0 atau lebih baru), lalu jalankan ulang.');
+  }
+  const reqId = crypto.randomUUID();
+  return new Promise<T>((resolve, reject) => {
+    const timer = setTimeout(() => {
+      fsWaits.delete(reqId);
+      reject(new HttpError(504, 'Agent tidak menjawab. Cek agent masih jalan.'));
+    }, timeoutMs);
+    fsWaits.set(reqId, { serverId: id, resolve: resolve as (v: unknown) => void, reject, timer });
+    try {
+      enqueue(id, { type: 'fs', reqId, op, args });
+    } catch (err) {
+      clearTimeout(timer);
+      fsWaits.delete(reqId);
+      reject(err instanceof Error ? err : new Error('Gagal mengirim ke agent.'));
+    }
+  });
+}
+
+/** Agent kirim hasil operasi file. */
+export function fsResolve(id: string, body: Record<string, unknown>): void {
+  const reqId = typeof body.reqId === 'string' ? body.reqId : '';
+  const w = fsWaits.get(reqId);
+  if (!w || w.serverId !== id) return;
+  fsWaits.delete(reqId);
+  clearTimeout(w.timer);
+  if (body.ok === true) w.resolve(body.data);
+  else w.reject(new HttpError(400, typeof body.error === 'string' && body.error ? body.error.slice(0, 300) : 'Operasi file gagal.'));
 }

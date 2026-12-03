@@ -402,3 +402,10 @@ Kalau server jalan lewat agent, di bawah console tampil grafik CPU, Memory, dan 
 mengukur seluruh komputer atau HP (bukan hanya proses bot) dan mengirimnya tiap 3 detik.
 Di Linux/Android data dibaca dari `/proc`, di Windows dan macOS dari `netstat`. Angka yang tidak bisa
 dibaca perangkat (mis. jaringan di Android yang membatasi `/proc`) tampil "—". Matikan dengan `--no-stats`.
+
+### File lokal (tanpa GitHub)
+
+Di mode Komputer Sendiri, kotak Agent punya pilihan **Tempat simpan file**. Pilih **Komputer / Termux (lokal)**
+kalau tidak mau file dibuat di GitHub. File Manager lalu membaca dan menulis folder `bot` di komputer atau HP
+lewat agent (perlu agent v1.3.0 atau lebih baru, dan harus online). Saat Start, agent tidak `git clone/pull`,
+tapi memakai file yang ada di folder `bot`. Token dan rahasia bot tetap di komputermu.

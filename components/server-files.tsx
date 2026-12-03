@@ -114,10 +114,12 @@ function RowMenu({
               <span>Extract</span>
             </button>
           )}
-          <a href={entry.url} target="_blank" rel="noreferrer" className={itemClass} onClick={() => setOpen(false)}>
-            <ExternalLink className="w-3.5 h-3.5" />
-            <span>Buka di GitHub</span>
-          </a>
+          {entry.url && (
+            <a href={entry.url} target="_blank" rel="noreferrer" className={itemClass} onClick={() => setOpen(false)}>
+              <ExternalLink className="w-3.5 h-3.5" />
+              <span>Buka di GitHub</span>
+            </a>
+          )}
           {locked ? (
             <div
               className="w-full h-8 px-3 text-xs flex items-center gap-2 text-text-tertiary opacity-60 cursor-not-allowed select-none"
@@ -415,7 +417,9 @@ export default function ServerFilesTab({ server }: { server: ServerView }) {
     if (items.length === 0) return;
     const ok = await confirmDialog({
       title: items.length === 1 ? `Hapus ${items[0].name}?` : `Hapus ${items.length} item?`,
-      text: 'Setiap file dihapus lewat commit di GitHub. Folder dihapus beserta isinya (maks 50 file).',
+      text: server.localFiles
+        ? 'File dihapus dari folder bot di komputer/HP kamu. Folder dihapus beserta isinya.'
+        : 'Setiap file dihapus lewat commit di GitHub. Folder dihapus beserta isinya (maks 50 file).',
       confirmText: 'Hapus',
       destructive: true,
     });
@@ -503,9 +507,13 @@ export default function ServerFilesTab({ server }: { server: ServerView }) {
             </div>
             <p className="text-xs text-text-tertiary">
               {formatBytes(file.size)} ·{' '}
-              <a href={file.url} target="_blank" rel="noreferrer" className="underline">
-                buka di GitHub
-              </a>
+              {file.url ? (
+                <a href={file.url} target="_blank" rel="noreferrer" className="underline">
+                  buka di GitHub
+                </a>
+              ) : (
+                'ada di komputermu'
+              )}
             </p>
           </div>
         ) : (
@@ -551,7 +559,14 @@ export default function ServerFilesTab({ server }: { server: ServerView }) {
           </div>
         )}
         <p className="text-[11px] text-text-tertiary">
-          Menyimpan membuat commit di branch <span className="font-mono">{server.ref}</span>. Ctrl+S untuk simpan.
+          {server.localFiles ? (
+            'Menyimpan menulis langsung ke folder bot di komputermu.'
+          ) : (
+            <>
+              Menyimpan membuat commit di branch <span className="font-mono">{server.ref}</span>.
+            </>
+          )}{' '}
+          Ctrl+S untuk simpan.
         </p>
       </div>
     );
@@ -569,6 +584,12 @@ export default function ServerFilesTab({ server }: { server: ServerView }) {
       onDragLeave={onDragLeave}
       onDrop={onDrop}
     >
+      {server.localFiles && (
+        <div className="rounded-item border border-border-alpha-14 bg-fill-subtle/55 px-4 py-2.5 text-[11px] text-text-secondary">
+          File lokal aktif. Semua file dikirim ke folder <span className="font-mono">bot</span> di komputer atau Termux
+          lewat agent. Tidak ada yang ditulis ke GitHub. Agent harus online.
+        </div>
+      )}
       {dragging && (
         <div className="absolute inset-0 z-40 rounded-item border-2 border-dashed border-emerald-500 bg-emerald-500/10 backdrop-blur-[1px] flex items-center justify-center pointer-events-none">
           <div className="flex flex-col items-center gap-2 text-emerald-600 dark:text-emerald-400">

@@ -20,6 +20,7 @@ export async function GET(req: NextRequest, ctx: Ctx) {
       mode: rec.mode === 'agent' ? 'agent' : 'actions',
       agent: agentInfo(rec),
       token: rec.mode === 'agent' ? readAgentToken(rec) : null,
+      localFiles: rec.mode === 'agent' && rec.localFiles === true,
     };
   });
 }
@@ -49,10 +50,17 @@ export async function POST(req: NextRequest, ctx: Ctx) {
     }
 
     if (action === 'disable') {
-      const updated = await updateServer(rec.id, actor().id, { mode: 'actions' });
+      const updated = await updateServer(rec.id, actor().id, { mode: 'actions', localFiles: false });
       if (!updated) throw new HttpError(404, 'Server tidak ditemukan.');
       forgetAgent(rec.id);
       return { server: await buildServerView(updated), token: null };
+    }
+
+    if (action === 'files-local' || action === 'files-github') {
+      if (rec.mode !== 'agent') throw new HttpError(409, 'Aktifkan mode Komputer Sendiri dulu.');
+      const updated = await updateServer(rec.id, actor().id, { localFiles: action === 'files-local' });
+      if (!updated) throw new HttpError(404, 'Server tidak ditemukan.');
+      return { server: await buildServerView(updated), token: readAgentToken(updated) };
     }
 
     if (action === 'shutdown') {

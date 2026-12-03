@@ -45,6 +45,8 @@ export interface ServerView {
   error: string | null;
   mode: ServerMode;
   agent: AgentInfo | null;
+  /** Mode agent: file ada di komputer/HP sendiri, bukan di GitHub. */
+  localFiles: boolean;
 }
 
 export interface FileEntry {
