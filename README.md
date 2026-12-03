@@ -409,3 +409,7 @@ Di mode Komputer Sendiri, kotak Agent punya pilihan **Tempat simpan file**. Pili
 kalau tidak mau file dibuat di GitHub. File Manager lalu membaca dan menulis folder `bot` di komputer atau HP
 lewat agent (perlu agent v1.3.0 atau lebih baru, dan harus online). Saat Start, agent tidak `git clone/pull`,
 tapi memakai file yang ada di folder `bot`. Token dan rahasia bot tetap di komputermu.
+
+## APK Android (Ghtermux)
+
+Source APK ada di `android/` (Ghtermux: fork Termux yang membawa panel). Tiap build di GitHub Actions otomatis membuat APK dan menaruhnya di Release bersama `ghpanel-wispbyte.zip`: `ghtermux-arm64-v8a.apk` dan `ghtermux-universal.apk`. Detail: `android/GHTERMUX.md`. Lisensi Termux asli: `android/LICENSE.md`, `android/NOTICE.md`.

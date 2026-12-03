@@ -18,7 +18,7 @@ import os from 'node:os';
 import path from 'node:path';
 import zlib from 'node:zlib';
 
-const VERSION = '1.3.1';
+const VERSION = '1.3.2';
 const isWin = process.platform === 'win32';
 
 // ---------- argumen ----------
@@ -698,6 +698,17 @@ function fsRun(op, args) {
       const { abs, isRoot } = fsSafe(args.path);
       if (isRoot) throw new Error('Path wajib diisi.');
       fs.mkdirSync(abs, { recursive: true });
+      return { ok: true };
+    }
+    case 'rename': {
+      const from = fsSafe(args.from);
+      const to = fsSafe(args.to);
+      if (from.isRoot || to.isRoot) throw new Error('Folder bot tidak bisa diganti namanya.');
+      if (!fs.existsSync(from.abs)) throw new Error('File asal tidak ditemukan.');
+      if (fs.existsSync(to.abs)) throw new Error('Nama tujuan sudah dipakai.');
+      if (to.abs.startsWith(from.abs + path.sep)) throw new Error('Tidak bisa dipindah ke dalam dirinya sendiri.');
+      fs.mkdirSync(path.dirname(to.abs), { recursive: true });
+      fs.renameSync(from.abs, to.abs);
       return { ok: true };
     }
     case 'delete': {

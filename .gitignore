@@ -5,6 +5,6 @@ coverage/
 *.log
 .env
 .env.local
-data/
+/data/
 tsconfig.tsbuildinfo
 next-env.d.ts

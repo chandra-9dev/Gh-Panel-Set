@@ -409,6 +409,46 @@ export async function commitFiles(
   return { commit: commit.sha };
 }
 
+/**
+ * Pindahkan/ganti nama file dalam satu commit. Blob lama dipakai ulang (tanpa unduh isi),
+ * jadi cepat dan aman untuk file besar.
+ */
+export async function renamePaths(
+  repo: string,
+  branch: string,
+  moves: { from: string; to: string; sha: string }[],
+  message: string
+): Promise<{ commit: string }> {
+  const refPath = `heads/${encodePath(branch)}`;
+  const ref = await gh<{ object: { sha: string } }>(`/repos/${repo}/git/ref/${refPath}`);
+  const parent = ref.object.sha;
+  const parentCommit = await gh<{ tree: { sha: string } }>(`/repos/${repo}/git/commits/${parent}`);
+
+  const tree: { path: string; mode: '100644'; type: 'blob'; sha: string | null }[] = [];
+  for (const m of moves) {
+    tree.push({ path: m.to, mode: '100644', type: 'blob', sha: m.sha });
+    tree.push({ path: m.from, mode: '100644', type: 'blob', sha: null });
+  }
+  const newTree = await gh<{ sha: string }>(`/repos/${repo}/git/trees`, {
+    method: 'POST',
+    body: { base_tree: parentCommit.tree.sha, tree },
+  });
+  const commit = await gh<{ sha: string }>(`/repos/${repo}/git/commits`, {
+    method: 'POST',
+    body: { message, tree: newTree.sha, parents: [parent] },
+  });
+  try {
+    await gh(`/repos/${repo}/git/refs/${refPath}`, { method: 'PATCH', body: { sha: commit.sha } });
+  } catch (err) {
+    if (err instanceof GitHubError && err.status === 422) {
+      throw new GitHubError('Branch berubah di GitHub saat rename. Coba lagi.', 409);
+    }
+    throw err;
+  }
+  invalidateRepo(repo);
+  return { commit: commit.sha };
+}
+
 // ---------- self-hosted runner ----------
 
 export interface RunnerInfo {

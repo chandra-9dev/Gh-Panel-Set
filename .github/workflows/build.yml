@@ -10,6 +10,8 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+
+      # ---------- Panel (Wispbyte) ----------
       - uses: actions/setup-node@v4
         with:
           node-version: 22
@@ -21,8 +23,53 @@ jobs:
           NEXT_PUBLIC_AGENT_URL: https://github.com/${{ github.repository }}/releases/latest/download/agent.mjs
       - name: Arsip dist
         run: |
+          set -euo pipefail
+          test -f dist/server.js
           tar -czf ghpanel-wispbyte.tar.gz -C dist .
           (cd dist && zip -qr ../ghpanel-wispbyte.zip .)
+
+      # ---------- APK (Ghtermux) ----------
+      # Pakai dist yang sama, jadi panel di APK = panel di release.
+      - name: Masukkan panel ke asset APK
+        run: |
+          set -euo pipefail
+          ASSET_DIR="$GITHUB_WORKSPACE/android/app/src/main/assets/ghpanel"
+          mkdir -p "$ASSET_DIR"
+          rm -f "$ASSET_DIR/ghpanel-dist.zip"
+          (cd dist && zip -qr "$ASSET_DIR/ghpanel-dist.zip" .)
+          echo "${GITHUB_SHA:0:7}-${GITHUB_RUN_NUMBER}" > "$ASSET_DIR/version.txt"
+          ls -lh "$ASSET_DIR"
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+          cache: gradle
+          cache-dependency-path: |
+            android/**/*.gradle*
+            android/gradle/wrapper/gradle-wrapper.properties
+      - name: Build APK
+        working-directory: android
+        shell: bash
+        env:
+          TERMUX_PACKAGE_VARIANT: apt-android-7   # ganti apt-android-5 untuk Android 5/6
+        run: |
+          set -euo pipefail
+          CUR="$(grep -m1 -E '^\s+versionName "' app/build.gradle | sed -E 's/.*"([^"]+)".*/\1/')"
+          SHA="${GITHUB_SHA:0:7}"
+          export TERMUX_APP_VERSION_NAME="${CUR}+${SHA}"
+          export TERMUX_APK_VERSION_TAG="${TERMUX_PACKAGE_VARIANT}-ghtermux-${SHA}"
+          chmod +x gradlew
+          ./gradlew assembleDebug --no-daemon
+          ls -lh app/build/outputs/apk/debug
+      - name: Rapikan nama APK
+        run: |
+          set -euo pipefail
+          OUT=android/app/build/outputs/apk/debug
+          cp "$(ls $OUT/ghtermux_*_universal.apk | head -n1)" ghtermux-universal.apk
+          cp "$(ls $OUT/ghtermux_*_arm64-v8a.apk | head -n1)" ghtermux-arm64-v8a.apk
+          ls -lh ghpanel-*.apk
+
+      # ---------- Upload + Release ----------
       - uses: actions/upload-artifact@v4
         with:
           name: ghpanel-wispbyte
@@ -30,6 +77,12 @@ jobs:
             ghpanel-wispbyte.tar.gz
             ghpanel-wispbyte.zip
             public/agent.mjs
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ghtermux-apk
+          path: |
+            ghtermux-arm64-v8a.apk
+            ghtermux-universal.apk
       - name: Release
         uses: softprops/action-gh-release@v2
         with:
@@ -40,3 +93,5 @@ jobs:
             ghpanel-wispbyte.tar.gz
             ghpanel-wispbyte.zip
             public/agent.mjs
+            ghtermux-arm64-v8a.apk
+            ghtermux-universal.apk

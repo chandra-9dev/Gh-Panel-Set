@@ -15,6 +15,7 @@ import {
   MoreHorizontal,
   PackageOpen,
   Pencil,
+  TextCursorInput,
   RefreshCw,
   Save,
   Trash2,
@@ -59,6 +60,7 @@ function RowMenu({
   onExtract,
   onCompress,
   onDownload,
+  onRename,
   onDelete,
 }: {
   entry: FileEntry;
@@ -67,6 +69,7 @@ function RowMenu({
   onExtract: () => void;
   onCompress: () => void;
   onDownload: () => void;
+  onRename: () => void;
   onDelete: () => void;
 }) {
   const [open, setOpen] = useState(false);
@@ -107,6 +110,19 @@ function RowMenu({
             {entry.type === 'dir' ? <Folder className="w-3.5 h-3.5" /> : <Pencil className="w-3.5 h-3.5" />}
             <span>{entry.type === 'dir' ? 'Buka' : 'Edit'}</span>
           </button>
+          {!locked && (
+            <button
+              type="button"
+              className={itemClass}
+              onClick={() => {
+                setOpen(false);
+                onRename();
+              }}
+            >
+              <TextCursorInput className="w-3.5 h-3.5" />
+              <span>Rename</span>
+            </button>
+          )}
           {entry.type === 'file' && isZip(entry.name) && (
             <button
               type="button"
@@ -469,6 +485,33 @@ export default function ServerFilesTab({ server }: { server: ServerView }) {
       await loadDir(path);
     } catch (err) {
       showErrorToast('Gagal compress', errorMessage(err));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function renameEntry(entry: FileEntry) {
+    const input = await promptDialog({
+      title: `Rename ${entry.type === 'dir' ? 'folder' : 'file'}`,
+      label: 'Nama baru',
+      initial: entry.name,
+      confirmText: 'Rename',
+    });
+    const next = input?.trim().replace(/^\/+|\/+$/g, '');
+    if (!next || next === entry.name) return;
+    const dest = joinPath(path, next);
+    setBusy(true);
+    setBusyText('Mengganti nama...');
+    try {
+      await apiFetch(`${base}/files`, {
+        method: 'POST',
+        body: JSON.stringify({ kind: 'rename', path: entry.path, dest }),
+      });
+      showSuccessToast('Nama diganti', `${entry.name} → ${next}`);
+      setSelected(new Set());
+      await loadDir(path);
+    } catch (err) {
+      showErrorToast('Gagal rename', errorMessage(err));
     } finally {
       setBusy(false);
     }
@@ -864,6 +907,7 @@ export default function ServerFilesTab({ server }: { server: ServerView }) {
                   onExtract={() => void extractZip(entry.path)}
                   onCompress={() => void compressEntries([entry])}
                   onDownload={() => void downloadEntry(entry)}
+                  onRename={() => void renameEntry(entry)}
                   onDelete={() => void deleteEntries([entry])}
                 />
               </div>

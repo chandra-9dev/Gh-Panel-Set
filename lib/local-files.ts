@@ -90,6 +90,13 @@ export async function localPost(
     return { ok: true, ...res };
   }
 
+  if (body.kind === 'rename') {
+    const dest = cleanRepoPath(body.dest);
+    if (!dest) throw new HttpError(400, 'Nama tujuan tidak valid.');
+    await fsCall(rec.id, 'rename', { from: path, to: dest }, 60_000, [1, 3, 2]);
+    return { ok: true };
+  }
+
   if (body.kind === 'folder') {
     await fsCall(rec.id, 'mkdir', { path });
     return { ok: true };

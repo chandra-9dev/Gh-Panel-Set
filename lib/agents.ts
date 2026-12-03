@@ -366,11 +366,11 @@ const fsWaits = (gfs.__ghpFs ??= new Map<string, FsWait>());
 
 const FS_MIN_VERSION = [1, 3, 0];
 
-function versionOk(v: string | null): boolean {
+function versionOk(v: string | null, min: number[] = FS_MIN_VERSION): boolean {
   if (!v) return false;
   const p = v.split('.').map((n) => Number(n) || 0);
   for (let i = 0; i < 3; i++) {
-    if ((p[i] ?? 0) !== FS_MIN_VERSION[i]) return (p[i] ?? 0) > FS_MIN_VERSION[i];
+    if ((p[i] ?? 0) !== min[i]) return (p[i] ?? 0) > min[i];
   }
   return true;
 }
@@ -380,14 +380,16 @@ export function fsCall<T = unknown>(
   id: string,
   op: string,
   args: Record<string, unknown>,
-  timeoutMs = 30_000
+  timeoutMs = 30_000,
+  minVersion?: number[]
 ): Promise<T> {
   const s = st(id);
   if (!isOnline(s)) {
     throw new HttpError(409, 'Agent belum tersambung. Jalankan agent di komputer atau Termux dulu.');
   }
-  if (!versionOk(s.version)) {
-    throw new HttpError(409, 'Agent terlalu lama. Unduh agent.mjs terbaru (v1.3.0 atau lebih baru), lalu jalankan ulang.');
+  if (!versionOk(s.version, minVersion)) {
+    const need = (minVersion ?? FS_MIN_VERSION).join('.');
+    throw new HttpError(409, `Agent terlalu lama. Unduh agent.mjs terbaru (v${need} atau lebih baru), lalu jalankan ulang.`);
   }
   const reqId = crypto.randomUUID();
   return new Promise<T>((resolve, reject) => {

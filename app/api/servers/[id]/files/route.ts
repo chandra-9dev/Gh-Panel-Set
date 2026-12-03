@@ -1,7 +1,7 @@
 import { NextRequest } from 'next/server';
 import { handle, HttpError, readJson } from '@/lib/guards';
 import { unzipSync } from 'fflate';
-import { commitFiles, deleteFile, getBlob, GitHubError, listContents, putFile } from '@/lib/github';
+import { commitFiles, deleteFile, getBlob, GitHubError, listContents, putFile, renamePaths } from '@/lib/github';
 import { isInsideGithubDir, isProtectedPath, PROTECTED_REASON } from '@/lib/protect';
 import { requireServer } from '@/lib/servers';
 import type { ServerRecord } from '@/lib/db';
@@ -35,7 +35,13 @@ function message(input: unknown, fallback: string): string {
 }
 
 /** Kumpulkan semua file (rekursif) dari daftar path di repo GitHub. */
-async function gatherRepoFiles(rec: ServerRecord, roots: string[]) {
+async function gatherRepoFiles(
+  rec: ServerRecord,
+  roots: string[],
+  opts: { maxFiles?: number; maxBytes?: number } = {}
+) {
+  const maxFiles = opts.maxFiles ?? 300;
+  const maxBytes = opts.maxBytes ?? MAX_ZIP_BYTES;
   const picked: { path: string; sha: string; size: number }[] = [];
   let bytes = 0;
   const walk = async (p: string) => {
@@ -46,8 +52,8 @@ async function gatherRepoFiles(rec: ServerRecord, roots: string[]) {
         await walk(e.path);
       } else {
         bytes += e.size;
-        if (picked.length >= 300) throw new HttpError(413, 'Terlalu banyak file (maks 300). Pakai mode lokal untuk yang besar.');
-        if (bytes > MAX_ZIP_BYTES) throw new HttpError(413, 'Isi terlalu besar (maks 25 MB).');
+        if (picked.length >= maxFiles) throw new HttpError(413, `Terlalu banyak file (maks ${maxFiles}). Pakai mode lokal untuk yang besar.`);
+        if (bytes > maxBytes) throw new HttpError(413, 'Isi terlalu besar (maks 25 MB).');
         picked.push({ path: e.path, sha: e.sha, size: e.size });
       }
     }
@@ -170,6 +176,32 @@ export async function POST(req: NextRequest, ctx: Ctx) {
     }>(req);
     const path = safePath(body.path, { allowRoot: false });
     if (isLocal(rec)) return localPost(rec, path, body);
+
+    if (body.kind === 'rename') {
+      const dest = safePath(body.dest, { allowRoot: false });
+      if (dest === path) throw new HttpError(400, 'Nama tujuan sama dengan nama lama.');
+      if (dest.startsWith(`${path}/`)) throw new HttpError(400, 'Tidak bisa dipindah ke dalam dirinya sendiri.');
+      if (isProtectedPath(path)) throw new HttpError(403, PROTECTED_REASON);
+      if (isProtectedPath(dest) || isInsideGithubDir(dest) || isInsideGithubDir(path)) {
+        throw new HttpError(403, 'Tidak bisa mengubah atau memindah ke dalam .github.');
+      }
+      try {
+        await listContents(rec.repo, dest, rec.ref);
+        throw new HttpError(409, `${dest.split('/').pop()} sudah ada. Pakai nama lain.`);
+      } catch (err) {
+        if (err instanceof HttpError) throw err;
+        if (!(err instanceof GitHubError && err.status === 404)) throw err;
+      }
+      const found = await gatherRepoFiles(rec, [path], { maxFiles: 1000, maxBytes: Infinity });
+      if (found.length === 0) throw new HttpError(400, 'Tidak ada file untuk diganti namanya.');
+      const moves = found.map((f) => ({
+        from: f.path,
+        to: f.path === path ? dest : `${dest}${f.path.slice(path.length)}`,
+        sha: f.sha,
+      }));
+      await renamePaths(rec.repo, rec.ref, moves, `panel: rename ${path} ke ${dest}`);
+      return { ok: true, files: moves.length };
+    }
 
     if (body.kind === 'compress') {
       if (!/\.tar\.gz$/i.test(path)) throw new HttpError(400, 'Nama arsip harus berakhiran .tar.gz.');
