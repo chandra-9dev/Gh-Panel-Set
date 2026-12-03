@@ -32,7 +32,6 @@ import { PANEL_NAME } from '@/lib/brand';
 import { saveThemeMode, useThemeMode } from '@/lib/theme';
 import { showInfoToast, Toaster } from '@/lib/toast';
 import type { HostInfo, PanelUser, ServerView } from '@/lib/types';
-import CreateServerModal from './create-server-modal';
 import { Badge, buttonClass, SectionTitle, SegmentedControl } from './ui';
 
 export type ServerTab = 'console' | 'files' | 'settings';
@@ -76,7 +75,6 @@ export default function PanelShell({
   const [servers, setServers] = useState<ServerView[]>([]);
   const [host, setHost] = useState<HostInfo | null>(null);
   const [loadingData, setLoadingData] = useState(true);
-  const [createOpen, setCreateOpen] = useState(false);
   const [mobileNavOpen, setMobileNavOpen] = useState(false);
   const busyRef = useRef(false);
 
@@ -85,6 +83,7 @@ export default function PanelShell({
   const activeServerTab: ServerTab =
     serverMatch?.[2] === 'files' ? 'files' : serverMatch?.[2] === 'settings' ? 'settings' : 'console';
   const isHostRoute = pathname === '/host' || pathname.startsWith('/host/');
+  const isNewRoute = pathname === '/new' || pathname.startsWith('/new/');
   const isAdminRoute = pathname === '/admin' || pathname.startsWith('/admin/');
 
   const goLogin = useCallback(() => {
@@ -159,7 +158,7 @@ export default function PanelShell({
     setServers((prev) => prev.filter((s) => s.id !== id));
   }, []);
 
-  const openCreateModal = useCallback(() => setCreateOpen(true), []);
+  const openCreateModal = useCallback(() => router.push('/new'), [router]);
 
   const activeServer = useMemo(
     () => (activeServerId ? servers.find((s) => s.id === activeServerId) || null : null),
@@ -358,6 +357,10 @@ export default function PanelShell({
                       {activeTabLabel}
                     </span>
                   </>
+                ) : isNewRoute ? (
+                  <span className="font-semibold text-text-primary whitespace-nowrap truncate">
+                    Buat Server
+                  </span>
                 ) : isAdminRoute ? (
                   <span className="font-semibold text-text-primary whitespace-nowrap truncate">
                     Kelola User
@@ -375,7 +378,7 @@ export default function PanelShell({
             </div>
 
             <div className="flex items-center gap-2 shrink-0">
-              {activeServerId ? (
+              {activeServerId || isNewRoute ? (
                 <Link
                   href="/"
                   className={buttonClass('secondary', 'sm')}
@@ -401,15 +404,6 @@ export default function PanelShell({
           </main>
         </div>
 
-        <CreateServerModal
-          open={createOpen}
-          onClose={() => setCreateOpen(false)}
-          onCreated={(created) => {
-            upsertServer(created);
-            setCreateOpen(false);
-            router.push(`/server/${encodeURIComponent(created.id)}${created.mode === 'agent' ? '/settings' : ''}`);
-          }}
-        />
         <Toaster />
       </div>
     </PanelContext.Provider>
