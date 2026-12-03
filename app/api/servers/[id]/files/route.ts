@@ -1,0 +1,269 @@
+import { NextRequest } from 'next/server';
+import { handle, HttpError, readJson } from '@/lib/guards';
+import { unzipSync } from 'fflate';
+import { commitFiles, deleteFile, getBlob, listContents, putFile } from '@/lib/github';
+import { isInsideGithubDir, isProtectedPath, PROTECTED_REASON } from '@/lib/protect';
+import { requireServer } from '@/lib/servers';
+import type { ServerRecord } from '@/lib/db';
+import type { FileContent, FileEntry } from '@/lib/types';
+import { cleanRepoPath } from '@/lib/validate';
+
+export const runtime = 'nodejs';
+export const dynamic = 'force-dynamic';
+
+type Ctx = { params: Promise<{ id: string }> };
+
+const MAX_UPLOAD_BASE64 = 28 * 1024 * 1024;
+const MAX_ZIP_BYTES = 25 * 1024 * 1024;
+const MAX_UNZIPPED_BYTES = 80 * 1024 * 1024;
+const MAX_ZIP_FILES = 1000;
+const MAX_DELETE_FILES = 50;
+
+function safePath(input: unknown, opts: { allowRoot: boolean }): string {
+  const p = cleanRepoPath(input);
+  if (p === null) throw new HttpError(400, 'Path tidak valid.');
+  if (!opts.allowRoot && p === '') throw new HttpError(400, 'Path wajib diisi.');
+  return p;
+}
+
+function message(input: unknown, fallback: string): string {
+  if (typeof input === 'string' && input.trim()) return input.trim().slice(0, 200);
+  return fallback;
+}
+
+export async function GET(req: NextRequest, ctx: Ctx) {
+  return handle(req, async () => {
+    const { id } = await ctx.params;
+    const rec = await requireServer(id);
+    const path = safePath(req.nextUrl.searchParams.get('path') ?? '', { allowRoot: true });
+    const result = await listContents(rec.repo, path, rec.ref);
+
+    if (result.kind === 'dir') {
+      const entries: FileEntry[] = result.entries
+        .map((e) => ({
+          name: e.name,
+          path: e.path,
+          type: (e.type === 'dir' ? 'dir' : 'file') as 'dir' | 'file',
+          size: e.size,
+          sha: e.sha,
+          url: e.html_url,
+        }))
+        .sort((a, b) => (a.type === b.type ? a.name.localeCompare(b.name) : a.type === 'dir' ? -1 : 1));
+      return { kind: 'dir' as const, path, entries };
+    }
+
+    const f = result.file;
+    const hasContent = typeof f.content === 'string' && f.content.length > 0;
+    const tooLarge = !hasContent && f.size > 0;
+    let content = '';
+    let binary = false;
+    if (hasContent) {
+      const buf = Buffer.from((f.content as string).replace(/\n/g, ''), 'base64');
+      binary = buf.subarray(0, 8000).includes(0);
+      content = binary ? '' : buf.toString('utf8');
+    }
+    const file: FileContent = {
+      path: f.path,
+      name: f.name,
+      sha: f.sha,
+      size: f.size,
+      content,
+      binary,
+      tooLarge,
+      url: f.html_url,
+    };
+    return { kind: 'file' as const, file };
+  });
+}
+
+export async function POST(req: NextRequest, ctx: Ctx) {
+  return handle(req, async () => {
+    const { id } = await ctx.params;
+    const rec = await requireServer(id);
+    const body = await readJson<{
+      kind?: unknown;
+      path?: unknown;
+      content?: unknown;
+      contentBase64?: unknown;
+      dest?: unknown;
+    }>(req);
+    const path = safePath(body.path, { allowRoot: false });
+
+    if (body.kind === 'folder') {
+      await putFile(rec.repo, `${path}/.gitkeep`, {
+        message: `panel: buat folder ${path}`,
+        contentBase64: Buffer.from('\n').toString('base64'),
+        branch: rec.ref,
+      });
+      return { ok: true };
+    }
+
+    if (body.kind === 'extract') {
+      const zipPath = path;
+      if (!/\.zip$/i.test(zipPath)) throw new HttpError(400, 'Hanya file .zip yang bisa di-extract.');
+      const destRaw = typeof body.dest === 'string' ? body.dest.trim() : '';
+      const destClean = destRaw === '' || destRaw === '.' || destRaw === './' ? '' : cleanRepoPath(destRaw);
+      if (destClean === null) throw new HttpError(400, 'Folder tujuan tidak valid.');
+      if (destClean !== '' && isProtectedPath(destClean)) throw new HttpError(403, PROTECTED_REASON);
+      if (isInsideGithubDir(destClean)) throw new HttpError(403, 'Tidak bisa extract ke dalam .github.');
+
+      const listed = await listContents(rec.repo, zipPath, rec.ref);
+      if (listed.kind !== 'file') throw new HttpError(400, 'Path ini folder, bukan file zip.');
+      if (listed.file.size > MAX_ZIP_BYTES) throw new HttpError(413, 'Zip terlalu besar (maks 25 MB).');
+      const zipBytes = await getBlob(rec.repo, listed.file.sha);
+
+      let total = 0;
+      let count = 0;
+      let entries: Record<string, Uint8Array>;
+      try {
+        entries = unzipSync(new Uint8Array(zipBytes), {
+          filter: (f) => {
+            if (f.name.endsWith('/')) return false;
+            count += 1;
+            total += f.originalSize;
+            if (count > MAX_ZIP_FILES) throw new HttpError(413, `Terlalu banyak file di zip (maks ${MAX_ZIP_FILES}).`);
+            if (total > MAX_UNZIPPED_BYTES) throw new HttpError(413, 'Isi zip terlalu besar setelah di-extract (maks 80 MB).');
+            return true;
+          },
+        });
+      } catch (err) {
+        if (err instanceof HttpError) throw err;
+        throw new HttpError(400, 'Zip rusak, terenkripsi, atau formatnya tidak didukung.');
+      }
+
+      const files: { path: string; data: Uint8Array }[] = [];
+      const seen = new Set<string>();
+      let skipped = 0;
+      for (const [name, data] of Object.entries(entries)) {
+        const rel = cleanRepoPath(name);
+        const base = rel ? rel.split('/').pop() ?? '' : '';
+        if (
+          !rel ||
+          rel.startsWith('__MACOSX/') ||
+          base === '.DS_Store' ||
+          base === 'Thumbs.db'
+        ) {
+          skipped += 1;
+          continue;
+        }
+        const full = destClean ? `${destClean}/${rel}` : rel;
+        if (full.length > 300 || isInsideGithubDir(full) || seen.has(full)) {
+          skipped += 1;
+          continue;
+        }
+        seen.add(full);
+        files.push({ path: full, data });
+      }
+      if (files.length === 0) throw new HttpError(400, 'Tidak ada file yang bisa di-extract dari zip ini.');
+
+      await commitFiles(rec.repo, rec.ref, files, `panel: extract ${zipPath}${destClean ? ` ke ${destClean}` : ''}`);
+      return { ok: true, extracted: files.length, skipped };
+    }
+
+    if (body.kind === 'upload') {
+      if (typeof body.contentBase64 !== 'string' || body.contentBase64.length === 0) {
+        throw new HttpError(400, 'Isi file kosong.');
+      }
+      if (body.contentBase64.length > MAX_UPLOAD_BASE64) {
+        throw new HttpError(413, 'File terlalu besar (maks 20 MB).');
+      }
+      const res = await putFile(rec.repo, path, {
+        message: `panel: upload ${path}`,
+        contentBase64: body.contentBase64,
+        branch: rec.ref,
+      });
+      return { ok: true, sha: res.sha };
+    }
+
+    if (body.kind === 'file') {
+      const content = typeof body.content === 'string' ? body.content : '';
+      const res = await putFile(rec.repo, path, {
+        message: `panel: buat ${path}`,
+        contentBase64: Buffer.from(content, 'utf8').toString('base64'),
+        branch: rec.ref,
+      });
+      return { ok: true, sha: res.sha };
+    }
+
+    throw new HttpError(400, 'Jenis tidak dikenal.');
+  });
+}
+
+export async function PUT(req: NextRequest, ctx: Ctx) {
+  return handle(req, async () => {
+    const { id } = await ctx.params;
+    const rec = await requireServer(id);
+    const body = await readJson<{ path?: unknown; content?: unknown; sha?: unknown; message?: unknown }>(req);
+    const path = safePath(body.path, { allowRoot: false });
+    if (typeof body.content !== 'string') throw new HttpError(400, 'Isi file wajib berupa teks.');
+    if (typeof body.sha !== 'string' || !body.sha) throw new HttpError(400, 'sha file wajib ada.');
+    const res = await putFile(rec.repo, path, {
+      message: message(body.message, `panel: update ${path}`),
+      contentBase64: Buffer.from(body.content, 'utf8').toString('base64'),
+      sha: body.sha,
+      branch: rec.ref,
+    });
+    return { ok: true, sha: res.sha };
+  });
+}
+
+interface FileToDelete {
+  path: string;
+  sha: string;
+}
+
+async function collectFiles(rec: ServerRecord, path: string, out: FileToDelete[]): Promise<void> {
+  if (out.length > MAX_DELETE_FILES) return;
+  const result = await listContents(rec.repo, path, rec.ref);
+  if (result.kind === 'file') {
+    out.push({ path: result.file.path, sha: result.file.sha });
+    return;
+  }
+  for (const entry of result.entries) {
+    if (entry.type === 'dir') await collectFiles(rec, entry.path, out);
+    else out.push({ path: entry.path, sha: entry.sha });
+    if (out.length > MAX_DELETE_FILES) return;
+  }
+}
+
+export async function DELETE(req: NextRequest, ctx: Ctx) {
+  return handle(req, async () => {
+    const { id } = await ctx.params;
+    const rec = await requireServer(id);
+    const body = await readJson<{ items?: unknown }>(req);
+    if (!Array.isArray(body.items) || body.items.length === 0 || body.items.length > 50) {
+      throw new HttpError(400, 'Daftar item tidak valid.');
+    }
+
+    const targets: FileToDelete[] = [];
+    for (const raw of body.items as { path?: unknown; type?: unknown; sha?: unknown }[]) {
+      const path = safePath(raw?.path, { allowRoot: false });
+      if (isProtectedPath(path)) throw new HttpError(403, `${path}: ${PROTECTED_REASON}`);
+      if (raw.type === 'dir') {
+        await collectFiles(rec, path, targets);
+      } else if (typeof raw.sha === 'string' && raw.sha) {
+        targets.push({ path, sha: raw.sha });
+      } else {
+        await collectFiles(rec, path, targets);
+      }
+    }
+
+    const guarded = targets.find((t) => isProtectedPath(t.path));
+    if (guarded) throw new HttpError(403, `${guarded.path}: ${PROTECTED_REASON}`);
+
+    if (targets.length > MAX_DELETE_FILES) {
+      throw new HttpError(413, `Terlalu banyak file (maks ${MAX_DELETE_FILES} sekali hapus).`);
+    }
+
+    let deleted = 0;
+    for (const t of targets) {
+      await deleteFile(rec.repo, t.path, {
+        message: `panel: hapus ${t.path}`,
+        sha: t.sha,
+        branch: rec.ref,
+      });
+      deleted += 1;
+    }
+    return { ok: true, deleted };
+  });
+}
