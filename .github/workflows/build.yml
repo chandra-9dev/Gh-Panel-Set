@@ -39,7 +39,7 @@ jobs:
           (cd dist && zip -qr "$ASSET_DIR/ghpanel-dist.zip" .)
           echo "${GITHUB_SHA:0:7}-${GITHUB_RUN_NUMBER}" > "$ASSET_DIR/version.txt"
           ls -lh "$ASSET_DIR"
-      - uses: actions/setup-java@v4
+      - uses: actions/setup-java@v6
         with:
           distribution: temurin
           java-version: '17'
