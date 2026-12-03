@@ -77,8 +77,14 @@ async function write(rec: ServerRecord, path: string, base64: string) {
 export async function localPost(
   rec: ServerRecord,
   path: string,
-  body: { kind?: unknown; content?: unknown; contentBase64?: unknown; dest?: unknown }
+  body: { kind?: unknown; content?: unknown; contentBase64?: unknown; dest?: unknown; items?: unknown }
 ) {
+  if (body.kind === 'compress') {
+    const paths = cleanItems(body.items);
+    const res = await fsCall<{ out: string; files: number; size: number }>(rec.id, 'compress', { paths, out: path }, 240_000);
+    return { ok: true, ...res };
+  }
+
   if (body.kind === 'folder') {
     await fsCall(rec.id, 'mkdir', { path });
     return { ok: true };
@@ -168,6 +174,15 @@ export async function localPost(
   }
 
   throw new HttpError(400, 'Jenis tidak dikenal.');
+}
+
+export function cleanItems(items: unknown): string[] {
+  if (!Array.isArray(items) || items.length === 0 || items.length > 100) throw new HttpError(400, 'Daftar item tidak valid.');
+  return items.map((i) => {
+    const p = cleanRepoPath((i as { path?: unknown })?.path);
+    if (!p) throw new HttpError(400, 'Path tidak valid.');
+    return p;
+  });
 }
 
 export async function localPut(rec: ServerRecord, path: string, content: string) {

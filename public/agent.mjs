@@ -16,6 +16,7 @@ import crypto from 'node:crypto';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import zlib from 'node:zlib';
 
 const VERSION = '1.3.0';
 const isWin = process.platform === 'win32';
@@ -764,10 +765,122 @@ async function runSpeedTest() {
   return { pingMs, downMbps, upMbps, server: 'Cloudflare' };
 }
 
+// ---------- kompres ke .tar.gz (streaming, tanpa paket tambahan) ----------
+function tarHeader(name, size, mtimeSec) {
+  const enc = (s) => Buffer.from(s, 'utf8');
+  let prefix = '';
+  let base = name;
+  if (enc(name).length > 100) {
+    let found = false;
+    for (let i = name.indexOf('/'); i !== -1; i = name.indexOf('/', i + 1)) {
+      const p = name.slice(0, i);
+      const r = name.slice(i + 1);
+      if (r && enc(p).length <= 155 && enc(r).length <= 100) {
+        prefix = p;
+        base = r;
+        found = true;
+        break;
+      }
+    }
+    if (!found) throw new Error(`Nama path terlalu panjang: ${name}`);
+  }
+  const h = Buffer.alloc(512);
+  const oct = (n, len) => Math.max(0, Math.floor(n)).toString(8).padStart(len - 1, '0') + '\0';
+  h.write(base, 0, 100, 'utf8');
+  h.write(oct(0o644, 8), 100, 8, 'ascii');
+  h.write(oct(0, 8), 108, 8, 'ascii');
+  h.write(oct(0, 8), 116, 8, 'ascii');
+  h.write(oct(size, 12), 124, 12, 'ascii');
+  h.write(oct(mtimeSec, 12), 136, 12, 'ascii');
+  h.fill(0x20, 148, 156);
+  h[156] = 0x30;
+  h.write('ustar\0', 257, 6, 'ascii');
+  h.write('00', 263, 2, 'ascii');
+  h.write(prefix, 345, 155, 'utf8');
+  let sum = 0;
+  for (let i = 0; i < 512; i++) sum += h[i];
+  h.write(`${sum.toString(8).padStart(6, '0')}\0 `, 148, 8, 'ascii');
+  return h;
+}
+
+async function compressTarGz(args) {
+  const MAX_TOTAL = 500 * 1024 * 1024;
+  const out = fsSafe(args.out);
+  if (out.isRoot) throw new Error('Nama arsip wajib diisi.');
+  if (fs.existsSync(out.abs)) throw new Error(`${path.basename(out.abs)} sudah ada. Hapus dulu atau pakai nama lain.`);
+
+  const files = []; // { abs, rel, size, mtime }
+  let total = 0;
+  const walk = (abs, rel) => {
+    const st = fs.lstatSync(abs);
+    if (st.isSymbolicLink() || abs === out.abs) return;
+    if (st.isDirectory()) {
+      for (const n of fs.readdirSync(abs)) walk(path.join(abs, n), `${rel}/${n}`);
+    } else if (st.isFile()) {
+      total += st.size;
+      if (total > MAX_TOTAL) throw new Error('Isi terlalu besar (maks 500 MB).');
+      if (files.length >= 20000) throw new Error('Terlalu banyak file (maks 20000).');
+      files.push({ abs, rel, size: st.size, mtime: Math.floor(st.mtimeMs / 1000) });
+    }
+  };
+  for (const p of Array.isArray(args.paths) ? args.paths : []) {
+    const s = fsSafe(p);
+    if (s.isRoot) throw new Error('Pilih file atau folder di dalam folder bot.');
+    if (!fs.existsSync(s.abs)) throw new Error(`${p} tidak ditemukan.`);
+    walk(s.abs, path.relative(path.dirname(out.abs), s.abs).split(path.sep).join('/'));
+  }
+  if (files.length === 0) throw new Error('Tidak ada file untuk dikompres.');
+
+  fs.mkdirSync(path.dirname(out.abs), { recursive: true });
+  const tmp = `${out.abs}.part`;
+  const gz = zlib.createGzip({ level: 6 });
+  const sink = fs.createWriteStream(tmp);
+  const done = new Promise((resolve, reject) => {
+    sink.on('finish', resolve);
+    sink.on('error', reject);
+    gz.on('error', reject);
+  });
+  gz.pipe(sink);
+  const put = (buf) => (gz.write(buf) ? Promise.resolve() : new Promise((r) => gz.once('drain', r)));
+  try {
+    for (const f of files) {
+      await put(tarHeader(f.rel, f.size, f.mtime));
+      let sent = 0;
+      for await (const chunk of fs.createReadStream(f.abs)) {
+        sent += chunk.length;
+        await put(chunk);
+      }
+      if (sent !== f.size) throw new Error(`${f.rel} berubah saat dikompres.`);
+      const pad = (512 - (f.size % 512)) % 512;
+      if (pad) await put(Buffer.alloc(pad));
+    }
+    await put(Buffer.alloc(1024));
+    gz.end();
+    await done;
+    fs.renameSync(tmp, out.abs);
+  } catch (err) {
+    gz.destroy();
+    sink.destroy();
+    try {
+      fs.rmSync(tmp, { force: true });
+    } catch {
+      // abaikan
+    }
+    throw err;
+  }
+  return { out: args.out, files: files.length, size: fs.statSync(out.abs).size };
+}
+
 async function fsHandle(cmd) {
   let out;
   try {
-    const data = cmd.op === 'speedtest' ? await runSpeedTest() : fsRun(cmd.op, cmd.args ?? {});
+    fs.mkdirSync(dir, { recursive: true });
+    const data =
+      cmd.op === 'speedtest'
+        ? await runSpeedTest()
+        : cmd.op === 'compress'
+          ? await compressTarGz(cmd.args ?? {})
+          : fsRun(cmd.op, cmd.args ?? {});
     out = { reqId: cmd.reqId, ok: true, data };
   } catch (err) {
     out = { reqId: cmd.reqId, ok: false, error: err?.message || 'Operasi file gagal.' };

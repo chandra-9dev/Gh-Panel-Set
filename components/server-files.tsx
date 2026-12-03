@@ -4,6 +4,7 @@ import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
   ArrowLeft,
   ExternalLink,
+  Archive,
   FileArchive,
   FilePlus,
   FileText,
@@ -55,12 +56,14 @@ function RowMenu({
   locked,
   onOpen,
   onExtract,
+  onCompress,
   onDelete,
 }: {
   entry: FileEntry;
   locked: boolean;
   onOpen: () => void;
   onExtract: () => void;
+  onCompress: () => void;
   onDelete: () => void;
 }) {
   const [open, setOpen] = useState(false);
@@ -114,6 +117,17 @@ function RowMenu({
               <span>Extract</span>
             </button>
           )}
+          <button
+            type="button"
+            className={itemClass}
+            onClick={() => {
+              setOpen(false);
+              onCompress();
+            }}
+          >
+            <Archive className="w-3.5 h-3.5" />
+            <span>Compress .tar.gz</span>
+          </button>
           {entry.url && (
             <a href={entry.url} target="_blank" rel="noreferrer" className={itemClass} onClick={() => setOpen(false)}>
               <ExternalLink className="w-3.5 h-3.5" />
@@ -410,6 +424,38 @@ export default function ServerFilesTab({ server }: { server: ServerView }) {
     }
     const files = Array.from(e.dataTransfer.files).filter((f) => !dirNames.has(f.name));
     void uploadFiles(files);
+  }
+
+  async function compressEntries(items: FileEntry[]) {
+    if (items.length === 0) return;
+    const first = items[0].name.replace(/\.tar\.gz$/i, '');
+    const name = await promptDialog({
+      title: 'Compress ke .tar.gz',
+      label: 'Nama arsip',
+      initial: items.length === 1 ? `${first}.tar.gz` : 'archive.tar.gz',
+      confirmText: 'Compress',
+    });
+    if (!name) return;
+    const file = /\.tar\.gz$/i.test(name.trim()) ? name.trim() : `${name.trim()}.tar.gz`;
+    setBusy(true);
+    setBusyText('Mengompres...');
+    try {
+      const res = await apiFetch<{ files: number; size: number }>(`${base}/files`, {
+        method: 'POST',
+        body: JSON.stringify({
+          kind: 'compress',
+          path: joinPath(path, file),
+          items: items.map((i) => ({ path: i.path, type: i.type })),
+        }),
+      });
+      showSuccessToast('Arsip dibuat', `${file}: ${res.files} file, ${formatBytes(res.size)}`);
+      setSelected(new Set());
+      await loadDir(path);
+    } catch (err) {
+      showErrorToast('Gagal compress', errorMessage(err));
+    } finally {
+      setBusy(false);
+    }
   }
 
   async function deleteEntries(items: FileEntry[]) {
@@ -765,6 +811,7 @@ export default function ServerFilesTab({ server }: { server: ServerView }) {
                   locked={locked}
                   onOpen={() => void openEntry(entry)}
                   onExtract={() => void extractZip(entry.path)}
+                  onCompress={() => void compressEntries([entry])}
                   onDelete={() => void deleteEntries([entry])}
                 />
               </div>
@@ -776,6 +823,14 @@ export default function ServerFilesTab({ server }: { server: ServerView }) {
       {selected.size > 0 && entries && (
         <div className="fixed bottom-5 left-1/2 -translate-x-1/2 z-30 flex items-center gap-3 px-4 h-11 rounded-item text-xs dialog-in glass shadow-pop">
           <span className="font-medium">{selected.size} dipilih</span>
+          <button
+            type="button"
+            onClick={() => void compressEntries(entries.filter((e) => selected.has(e.path)))}
+            className="h-7 px-3 rounded-control border border-border-alpha-33 hover:bg-fill-hover font-medium inline-flex items-center gap-1.5 cursor-pointer"
+          >
+            <Archive className="w-3.5 h-3.5" />
+            <span>Compress</span>
+          </button>
           <button
             type="button"
             onClick={() => void deleteEntries(entries.filter((e) => selected.has(e.path)))}

@@ -1,13 +1,14 @@
 import { NextRequest } from 'next/server';
 import { handle, HttpError, readJson } from '@/lib/guards';
 import { unzipSync } from 'fflate';
-import { commitFiles, deleteFile, getBlob, listContents, putFile } from '@/lib/github';
+import { commitFiles, deleteFile, getBlob, GitHubError, listContents, putFile } from '@/lib/github';
 import { isInsideGithubDir, isProtectedPath, PROTECTED_REASON } from '@/lib/protect';
 import { requireServer } from '@/lib/servers';
 import type { ServerRecord } from '@/lib/db';
 import type { FileContent, FileEntry } from '@/lib/types';
 import { cleanRepoPath } from '@/lib/validate';
-import { isLocal, localDelete, localGet, localPost, localPut } from '@/lib/local-files';
+import { cleanItems, isLocal, localDelete, localGet, localPost, localPut } from '@/lib/local-files';
+import { makeTarGz } from '@/lib/tar';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -88,9 +89,56 @@ export async function POST(req: NextRequest, ctx: Ctx) {
       content?: unknown;
       contentBase64?: unknown;
       dest?: unknown;
+      items?: unknown;
     }>(req);
     const path = safePath(body.path, { allowRoot: false });
     if (isLocal(rec)) return localPost(rec, path, body);
+
+    if (body.kind === 'compress') {
+      if (!/\.tar\.gz$/i.test(path)) throw new HttpError(400, 'Nama arsip harus berakhiran .tar.gz.');
+      const roots = cleanItems(body.items);
+      try {
+        await listContents(rec.repo, path, rec.ref);
+        throw new HttpError(409, `${path.split('/').pop()} sudah ada. Hapus dulu atau pakai nama lain.`);
+      } catch (err) {
+        if (err instanceof HttpError) throw err;
+        if (!(err instanceof GitHubError && err.status === 404)) throw err;
+      }
+      const outDir = path.includes('/') ? path.slice(0, path.lastIndexOf('/')) : '';
+      const picked: { path: string; sha: string; size: number }[] = [];
+      let bytes = 0;
+      const walk = async (p: string) => {
+        const r = await listContents(rec.repo, p, rec.ref);
+        const list = r.kind === 'file' ? [{ type: 'file', path: r.file.path, sha: r.file.sha, size: r.file.size }] : r.entries;
+        for (const e of list) {
+          if (e.type === 'dir') {
+            await walk(e.path);
+          } else {
+            bytes += e.size;
+            if (picked.length >= 300) throw new HttpError(413, 'Terlalu banyak file (maks 300). Pakai mode lokal untuk yang besar.');
+            if (bytes > MAX_ZIP_BYTES) throw new HttpError(413, 'Isi terlalu besar (maks 25 MB).');
+            picked.push({ path: e.path, sha: e.sha, size: e.size });
+          }
+        }
+      };
+      for (const p of roots) await walk(p);
+      if (picked.length === 0) throw new HttpError(400, 'Tidak ada file untuk dikompres.');
+      const files: { path: string; data: Uint8Array }[] = [];
+      for (const f of picked) {
+        const data = new Uint8Array(await getBlob(rec.repo, f.sha));
+        const rel = outDir && f.path.startsWith(`${outDir}/`) ? f.path.slice(outDir.length + 1) : f.path;
+        files.push({ path: rel, data });
+      }
+      const gz = makeTarGz(files);
+      const b64 = Buffer.from(gz).toString('base64');
+      if (b64.length > MAX_UPLOAD_BASE64) throw new HttpError(413, 'Arsip terlalu besar.');
+      const res = await putFile(rec.repo, path, {
+        message: `panel: kompres ke ${path}`,
+        contentBase64: b64,
+        branch: rec.ref,
+      });
+      return { ok: true, files: files.length, size: gz.length, sha: res.sha };
+    }
 
     if (body.kind === 'folder') {
       await putFile(rec.repo, `${path}/.gitkeep`, {
