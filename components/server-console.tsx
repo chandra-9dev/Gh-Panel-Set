@@ -9,14 +9,16 @@ import { statusLabel } from '@/lib/status';
 import { confirmDialog, showErrorToast, showInfoToast, showSuccessToast } from '@/lib/toast';
 import type { ConsoleSnapshot, PowerAction, RunSummary, ServerStatus, ServerView } from '@/lib/types';
 import { usePanel } from './panel-shell';
+import ResourceStrip from './resource-strip';
 import { Skeleton } from './skeletons';
+import { Badge, Button, Panel, SectionTitle, TextInput, type BadgeTone } from './ui';
 
 const LogLine = memo(function LogLine({ raw }: { raw: string }) {
   const parsed = useMemo(() => parseLogLine(raw), [raw]);
   if (parsed.kind === 'hidden') return null;
   return (
-    <div className="font-mono whitespace-pre-wrap break-words min-h-5 text-zinc-200">
-      {parsed.time && <span className="text-zinc-600 select-none">[{parsed.time}] </span>}
+    <div className="font-mono whitespace-pre-wrap break-words min-h-5 text-text-primary">
+      {parsed.time && <span className="text-text-tertiary select-none">[{parsed.time}] </span>}
       {parsed.segments.map((seg, i) => (
         <span key={i} className={seg.className}>
           {seg.text}
@@ -40,7 +42,7 @@ function runDotClass(run: RunSummary): string {
   if (run.status !== 'completed') return 'bg-cyan-400';
   if (run.conclusion === 'success') return 'bg-emerald-500';
   if (run.conclusion === 'failure' || run.conclusion === 'timed_out') return 'bg-red-500';
-  return 'bg-zinc-500';
+  return 'bg-text-tertiary';
 }
 
 function runLabel(run: RunSummary): string {
@@ -60,13 +62,24 @@ function runLabel(run: RunSummary): string {
   }
 }
 
-const cardClass = 'bg-zinc-50 dark:bg-zinc-900/55 border border-zinc-200 dark:border-zinc-800 rounded-lg';
-const statLabel = 'text-[11px] font-medium text-zinc-500 dark:text-zinc-400 truncate';
-const statValue =
-  'text-sm sm:text-[15px] font-mono font-semibold text-zinc-900 dark:text-zinc-100 tabular-nums mt-0.5 truncate';
-const powerBtn =
-  'h-8 w-full px-1.5 sm:px-3 rounded text-white font-medium inline-flex items-center justify-center gap-1 sm:gap-1.5 cursor-pointer transition-colors whitespace-nowrap disabled:opacity-40 disabled:cursor-not-allowed';
 
+function StatCard({ label, index, children }: { label: string; index: number; children: React.ReactNode }) {
+  return (
+    <Panel variant="card" className="stagger-in px-3.5 py-2.5 min-w-0" style={{ '--i': index } as React.CSSProperties}>
+      <div className="text-[11px] font-medium text-text-tertiary truncate">{label}</div>
+      <div className="text-sm sm:text-[15px] font-mono font-semibold text-text-primary tabular-nums mt-0.5 truncate">
+        {children}
+      </div>
+    </Panel>
+  );
+}
+
+function runTone(run: RunSummary): BadgeTone {
+  if (run.status !== 'completed') return 'warning';
+  if (run.conclusion === 'success') return 'success';
+  if (run.conclusion === 'failure' || run.conclusion === 'timed_out') return 'danger';
+  return 'neutral';
+}
 export default function ServerConsoleTab({ server }: { server: ServerView }) {
   const { upsertServer, refresh } = usePanel();
   const [snap, setSnap] = useState<ConsoleSnapshot | null>(null);
@@ -275,14 +288,8 @@ export default function ServerConsoleTab({ server }: { server: ServerView }) {
       ? Math.max(0, server.remainingSeconds - elapsed)
       : null;
 
-  const badgeClass =
-    status === 'running'
-      ? 'bg-emerald-500/10 text-emerald-400 border-emerald-500/25'
-      : status === 'error'
-      ? 'bg-red-500/10 text-red-400 border-red-500/25'
-      : status === 'starting'
-      ? 'bg-amber-500/10 text-amber-400 border-amber-500/25'
-      : 'bg-zinc-800/80 text-zinc-400 border-zinc-700/80';
+  const statusTone: BadgeTone =
+    status === 'running' ? 'success' : status === 'error' ? 'danger' : status === 'starting' ? 'warning' : 'neutral';
 
   const runs = server.runs;
   const maxDuration = Math.max(1, ...runs.map((r) => r.durationSeconds ?? 0));
@@ -290,61 +297,45 @@ export default function ServerConsoleTab({ server }: { server: ServerView }) {
 
   return (
     <div className="space-y-4 max-w-5xl mx-auto pb-10">
-      <div className={`${cardClass} p-2.5 sm:p-3 grid grid-cols-4 gap-1.5 sm:gap-2 text-[11px] sm:text-xs`}>
-        <button
-          type="button"
-          disabled={!canStart}
-          onClick={() => runPower('start')}
-          className={`${powerBtn} bg-emerald-600 hover:bg-emerald-700`}
-        >
-          <Play className="w-3 h-3 shrink-0 fill-white text-white" />
+      <Panel variant="card" className="p-2.5 sm:p-3 grid grid-cols-4 gap-1.5 sm:gap-2">
+        <Button variant="primary" size="sm" className="w-full" disabled={!canStart} onClick={() => runPower('start')}>
+          <Play className="w-3 h-3 fill-current" />
           <span>Start</span>
-        </button>
-        <button
-          type="button"
-          disabled={!canRestart}
-          onClick={() => runPower('restart')}
-          className={`${powerBtn} bg-amber-600 hover:bg-amber-700`}
-        >
-          <RotateCw className="w-3 h-3 shrink-0" />
+        </Button>
+        <Button variant="secondary" size="sm" className="w-full" disabled={!canRestart} onClick={() => runPower('restart')}>
+          <RotateCw className="w-3 h-3" />
           <span>Restart</span>
-        </button>
-        <button
-          type="button"
-          disabled={!canStop}
-          onClick={() => runPower('stop')}
-          className={`${powerBtn} bg-zinc-700 hover:bg-zinc-600`}
-        >
-          <Square className="w-3 h-3 shrink-0" />
+        </Button>
+        <Button variant="secondary" size="sm" className="w-full" disabled={!canStop} onClick={() => runPower('stop')}>
+          <Square className="w-3 h-3" />
           <span>Stop</span>
-        </button>
-        <button
-          type="button"
+        </Button>
+        <Button
+          variant="danger"
+          size="sm"
+          className="w-full"
           disabled={!canKill}
           onClick={() => runPower('kill')}
-          className={`${powerBtn} bg-red-600 hover:bg-red-700`}
           title={isAgent ? 'Matikan paksa proses di komputermu' : 'Batalkan paksa run di GitHub Actions'}
         >
-          <Skull className="w-3 h-3 shrink-0" />
+          <Skull className="w-3 h-3" />
           <span>Kill</span>
-        </button>
-      </div>
+        </Button>
+      </Panel>
 
-      <div className="bg-[#09090B] border border-zinc-200 dark:border-zinc-800 rounded-lg overflow-hidden flex flex-col">
-        <div className="px-3 sm:px-4 py-2 bg-[#111114] border-b border-zinc-800 flex flex-wrap items-center justify-between gap-2 sm:gap-4">
+      <div className="dark bg-bg-surface text-text-primary ring-1 ring-border-alpha-14 rounded-item overflow-hidden flex flex-col">
+        <div className="px-3 sm:px-4 py-2 bg-bg-elevated border-b border-border-alpha-14 flex flex-wrap items-center justify-between gap-2 sm:gap-4">
           <div className="flex items-center gap-2 text-xs font-mono">
-            <span
-              className={`inline-flex items-center font-medium uppercase px-2 py-0.5 rounded text-[11px] border ${badgeClass}`}
-            >
+            <Badge tone={statusTone} dot pulse={status === 'starting'} className="uppercase tracking-wide">
               {statusLabel(status)}
-            </span>
+            </Badge>
             {isAgent && (
               <span
                 className={`inline-flex items-center gap-1 text-[11px] ${
-                  snap?.agentOnline ? 'text-emerald-400' : 'text-zinc-500'
+                  snap?.agentOnline ? 'text-emerald-400' : 'text-text-tertiary'
                 }`}
               >
-                <span className={`w-1.5 h-1.5 rounded-full ${snap?.agentOnline ? 'bg-emerald-500' : 'bg-zinc-600'}`} />
+                <span className={`w-1.5 h-1.5 rounded-full ${snap?.agentOnline ? 'bg-emerald-500' : 'bg-text-tertiary'}`} />
                 agent {snap?.agentOnline ? 'online' : 'offline'}
               </span>
             )}
@@ -355,7 +346,7 @@ export default function ServerConsoleTab({ server }: { server: ServerView }) {
                 href={run.url}
                 target="_blank"
                 rel="noreferrer"
-                className="text-zinc-400 hover:text-zinc-100 inline-flex items-center gap-1 transition-colors"
+                className="text-text-secondary hover:text-text-primary inline-flex items-center gap-1 transition-colors"
               >
                 <ExternalLink className="w-3 h-3" />
                 <span>GitHub</span>
@@ -374,7 +365,7 @@ export default function ServerConsoleTab({ server }: { server: ServerView }) {
                   showInfoToast('Console dibersihkan');
                 }
               }}
-              className="text-zinc-400 hover:text-zinc-100 inline-flex items-center gap-1 transition-colors cursor-pointer"
+              className="text-text-secondary hover:text-text-primary inline-flex items-center gap-1 transition-colors cursor-pointer"
             >
               <Trash2 className="w-3 h-3" />
               <span>Clear</span>
@@ -386,7 +377,7 @@ export default function ServerConsoleTab({ server }: { server: ServerView }) {
           <div
             ref={terminalRef}
             onScroll={handleScroll}
-            className="h-[340px] sm:h-[420px] overflow-y-auto overflow-x-hidden p-3 sm:p-4 font-mono text-[12px] leading-5 space-y-0.5 text-zinc-200 bg-[#09090B]"
+            className="h-[340px] sm:h-[420px] overflow-y-auto overflow-x-hidden p-3 sm:p-4 font-mono text-[12px] leading-5 space-y-0.5 text-text-primary bg-bg-surface"
           >
             {!snap ? (
               <div className="space-y-2">
@@ -395,7 +386,7 @@ export default function ServerConsoleTab({ server }: { server: ServerView }) {
                 <Skeleton className="h-3.5 w-3/4" />
               </div>
             ) : lines.length === 0 ? (
-              <div className="font-mono whitespace-pre-wrap break-words min-h-5 text-zinc-500">
+              <div className="font-mono whitespace-pre-wrap break-words min-h-5 text-text-tertiary">
                 <span className="text-amber-400/90 select-none font-medium">[{isAgent ? 'Agent Daemon' : 'GitHub Daemon'}]: </span>
                 <span>
                   {snap.note ??
@@ -412,27 +403,23 @@ export default function ServerConsoleTab({ server }: { server: ServerView }) {
           </div>
 
           {!autoScroll && lines.length > 0 && (
-            <button
-              type="button"
+            <Button
+              variant="glass"
+              size="sm"
               onClick={jumpToBottom}
               aria-label="Scroll console ke bawah"
-              className="absolute bottom-3 right-3 h-7 px-2.5 rounded bg-zinc-800/90 hover:bg-zinc-700 border border-zinc-700 text-zinc-200 text-[11px] font-medium inline-flex items-center gap-1 shadow-md cursor-pointer transition-colors"
+              className="absolute bottom-3 right-3 !h-7 !px-2.5 text-[11px]"
             >
               <ArrowDown className="w-3 h-3" />
               <span>Scroll to bottom</span>
-            </button>
+            </Button>
           )}
         </div>
 
-        <form
-          onSubmit={(e) => void sendInput(e)}
-          className={`border-t border-zinc-800/90 bg-[#0C0C0E] px-3 sm:px-3.5 h-10 flex items-center gap-2 font-mono text-xs ${
-            canType ? '' : 'opacity-60 cursor-not-allowed'
-          }`}
-        >
-          <ChevronsRight className={`w-3.5 h-3.5 shrink-0 ${canType ? 'text-emerald-500' : 'text-zinc-600'}`} />
-          <input
+        <form onSubmit={(e) => void sendInput(e)}>
+          <TextInput
             type="text"
+            size="sm"
             value={input}
             onChange={(e) => setInput(e.target.value)}
             onKeyDown={onInputKey}
@@ -442,6 +429,7 @@ export default function ServerConsoleTab({ server }: { server: ServerView }) {
             autoComplete="off"
             spellCheck={false}
             aria-label="Input a command"
+            icon={<ChevronsRight className={`w-3.5 h-3.5 ${canType ? 'text-emerald-500' : 'text-text-tertiary'}`} />}
             placeholder={
               !isAgent
                 ? 'stdin tidak tersedia di GitHub Actions. Aktifkan Komputer Sendiri di Pengaturan.'
@@ -449,58 +437,47 @@ export default function ServerConsoleTab({ server }: { server: ServerView }) {
                 ? 'Ketik input untuk bot lalu tekan Enter'
                 : 'Start server dulu untuk mengirim input'
             }
-            className={`flex-1 min-w-0 bg-transparent text-zinc-100 placeholder:text-zinc-600 focus:outline-none ${
-              canType ? '' : 'cursor-not-allowed'
-            }`}
+            className="font-mono text-xs"
+            wrapperClassName="h-10 rounded-none border-0 border-t border-border-alpha-14 !bg-bg-primary focus-within:!bg-bg-primary px-3.5"
           />
         </form>
       </div>
 
+      {isAgent && <ResourceStrip metrics={snap?.metrics} online={Boolean(snap?.agentOnline)} />}
+
       <div className="space-y-3">
         <div className="grid grid-cols-2 md:grid-cols-4 gap-2.5 sm:gap-3">
-          <div className={`${cardClass} px-3.5 py-2.5 min-w-0`}>
-            <div className={statLabel}>Repo</div>
-            <div className={statValue}>
-              <a href={server.repoUrl} target="_blank" rel="noreferrer" className="hover:underline">
-                {server.repo}
-              </a>
-            </div>
-          </div>
-          <div className={`${cardClass} px-3.5 py-2.5 min-w-0`}>
-            <div className={statLabel}>Uptime</div>
-            <div className={statValue}>{formatDuration(uptime)}</div>
-          </div>
-          <div className={`${cardClass} px-3.5 py-2.5 min-w-0`}>
-            <div className={statLabel}>{isAgent ? 'Batas Waktu' : 'Sisa Waktu Job'}</div>
-            <div className={statValue}>
-              {isAgent ? (
-                'Tanpa batas'
-              ) : (
-                <>
-                  {remaining === null ? '—' : formatDuration(remaining)}{' '}
-                  <span className="text-xs font-normal text-zinc-500 dark:text-zinc-400">/ 6h</span>
-                </>
-              )}
-            </div>
-          </div>
-          <div className={`${cardClass} px-3.5 py-2.5 min-w-0`}>
-            <div className={statLabel}>Run Terakhir</div>
-            <div className={statValue}>
-              {run ? `#${run.number}` : '—'}{' '}
-              <span className="text-xs font-normal text-zinc-500 dark:text-zinc-400">{run?.event ?? ''}</span>
-            </div>
-          </div>
+          <StatCard label="Repo" index={0}>
+            <a href={server.repoUrl} target="_blank" rel="noreferrer" className="hover:underline">
+              {server.repo}
+            </a>
+          </StatCard>
+          <StatCard label="Uptime" index={1}>
+            {formatDuration(uptime)}
+          </StatCard>
+          <StatCard label={isAgent ? 'Batas Waktu' : 'Sisa Waktu Job'} index={2}>
+            {isAgent ? (
+              'Tanpa batas'
+            ) : (
+              <>
+                {remaining === null ? '—' : formatDuration(remaining)}{' '}
+                <span className="text-xs font-normal text-text-tertiary">/ 6h</span>
+              </>
+            )}
+          </StatCard>
+          <StatCard label="Run Terakhir" index={3}>
+            {run ? `#${run.number}` : '—'}{' '}
+            <span className="text-xs font-normal text-text-tertiary">{run?.event ?? ''}</span>
+          </StatCard>
         </div>
 
         <div className="grid grid-cols-1 lg:grid-cols-3 gap-3">
-          <div className={`${cardClass} p-3.5 sm:p-4 flex flex-col gap-2 min-w-0`}>
-            <h3 className="text-xs font-semibold uppercase tracking-wider text-zinc-700 dark:text-zinc-300">
-              Durasi Run
-            </h3>
+          <Panel variant="card" className="stagger-in p-3.5 sm:p-4 flex flex-col gap-3 min-w-0" style={{ '--i': 4 } as React.CSSProperties}>
+            <SectionTitle>Durasi Run</SectionTitle>
             {chartRuns.length === 0 ? (
-              <div className="h-28 flex items-center justify-center text-xs text-zinc-500">Belum ada data</div>
+              <div className="h-28 flex items-center justify-center text-xs text-text-tertiary">Belum ada data</div>
             ) : (
-              <div className="h-28 flex items-end gap-1.5">
+              <div className="h-28 flex items-end gap-1.5 px-3">
                 {chartRuns.map((r) => (
                   <div
                     key={r.id}
@@ -508,47 +485,45 @@ export default function ServerConsoleTab({ server }: { server: ServerView }) {
                     className="flex-1 h-full flex items-end"
                   >
                     <div
-                      className={`w-full rounded-sm ${runDotClass(r)} opacity-80`}
+                      className={`w-full rounded-t-[4px] ${runDotClass(r)} opacity-80 hover:opacity-100 transition-opacity`}
                       style={{ height: `${Math.max(6, ((r.durationSeconds ?? 0) / maxDuration) * 100)}%` }}
                     />
                   </div>
                 ))}
               </div>
             )}
-            <div className="text-[11px] text-zinc-500 font-mono">maks {formatShortDuration(maxDuration)}</div>
-          </div>
+            <div className="px-3 text-[11px] text-text-tertiary font-mono">maks {formatShortDuration(maxDuration)}</div>
+          </Panel>
 
-          <div className={`${cardClass} p-3.5 sm:p-4 flex flex-col gap-2 min-w-0 lg:col-span-2`}>
-            <h3 className="text-xs font-semibold uppercase tracking-wider text-zinc-700 dark:text-zinc-300">
-              Riwayat Run
-            </h3>
+          <Panel variant="card" className="stagger-in p-3.5 sm:p-4 flex flex-col gap-2 min-w-0 lg:col-span-2" style={{ '--i': 5 } as React.CSSProperties}>
+            <SectionTitle>Riwayat Run</SectionTitle>
             {runs.length === 0 ? (
-              <div className="py-6 text-center text-xs text-zinc-500">Belum pernah dijalankan.</div>
+              <div className="py-6 text-center text-xs text-text-tertiary">Belum pernah dijalankan.</div>
             ) : (
-              <ul className="divide-y divide-zinc-200 dark:divide-zinc-800">
+              <ul className="space-y-0.5">
                 {runs.slice(0, 6).map((r) => (
-                  <li key={r.id} className="py-1.5 flex items-center gap-3 text-xs">
-                    <span className={`w-2 h-2 rounded-full shrink-0 ${runDotClass(r)}`} />
+                  <li key={r.id}>
                     <a
                       href={r.url}
                       target="_blank"
                       rel="noreferrer"
-                      className="font-mono font-medium hover:underline shrink-0"
+                      className="px-3 h-9 rounded-control flex items-center gap-3 text-xs transition-[background-color,transform] duration-150 hover:bg-fill active:scale-[0.99]"
                     >
-                      #{r.number}
+                      <span className="font-mono font-semibold text-text-primary shrink-0">#{r.number}</span>
+                      <Badge tone={runTone(r)} dot pulse={r.status !== 'completed'} className="shrink-0">
+                        {runLabel(r)}
+                      </Badge>
+                      <span className="text-text-tertiary truncate min-w-0 flex-1">{r.event}</span>
+                      <span className="font-mono text-text-secondary shrink-0">{formatShortDuration(r.durationSeconds)}</span>
+                      <span className="text-text-tertiary shrink-0 hidden sm:inline w-20 text-right">
+                        {timeAgo(r.updatedAt ?? r.createdAt)}
+                      </span>
                     </a>
-                    <span className="text-zinc-500 truncate min-w-0 flex-1">
-                      {runLabel(r)} · {r.event}
-                    </span>
-                    <span className="font-mono text-zinc-500 shrink-0">{formatShortDuration(r.durationSeconds)}</span>
-                    <span className="text-zinc-500 shrink-0 hidden sm:inline w-20 text-right">
-                      {timeAgo(r.updatedAt ?? r.createdAt)}
-                    </span>
                   </li>
                 ))}
               </ul>
             )}
-          </div>
+          </Panel>
         </div>
       </div>
     </div>

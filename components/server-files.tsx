@@ -76,7 +76,7 @@ function RowMenu({
   }, [open]);
 
   const itemClass =
-    'w-full h-8 px-3 text-xs text-left flex items-center gap-2 hover:bg-zinc-100 dark:hover:bg-zinc-800 cursor-pointer';
+    'w-full h-8 px-3 text-xs text-left flex items-center gap-2 hover:bg-fill-hover cursor-pointer';
 
   return (
     <div className="relative" ref={ref}>
@@ -84,12 +84,12 @@ function RowMenu({
         type="button"
         aria-label={`Menu ${entry.name}`}
         onClick={() => setOpen((v) => !v)}
-        className="w-7 h-7 rounded flex items-center justify-center text-zinc-500 hover:text-zinc-900 dark:hover:text-zinc-100 hover:bg-zinc-200/60 dark:hover:bg-zinc-800 cursor-pointer"
+        className="w-7 h-7 rounded-control flex items-center justify-center text-text-tertiary hover:text-text-primary hover:bg-fill-hover cursor-pointer"
       >
         <MoreHorizontal className="w-4 h-4" />
       </button>
       {open && (
-        <div className="absolute right-0 top-full mt-1 z-20 w-44 py-1 rounded-md border border-zinc-200 dark:border-zinc-700 bg-white dark:bg-[#141920] shadow-lg">
+        <div className="absolute right-0 top-full mt-1 z-20 w-44 rounded-item glass shadow-pop dialog-in p-1">
           <button
             type="button"
             className={itemClass}
@@ -120,7 +120,7 @@ function RowMenu({
           </a>
           {locked ? (
             <div
-              className="w-full h-8 px-3 text-xs flex items-center gap-2 text-zinc-400 dark:text-zinc-600 cursor-not-allowed select-none"
+              className="w-full h-8 px-3 text-xs flex items-center gap-2 text-text-tertiary opacity-60 cursor-not-allowed select-none"
               title="Dilindungi: dipakai untuk menjalankan server"
             >
               <Lock className="w-3.5 h-3.5" />
@@ -456,20 +456,20 @@ export default function ServerFilesTab({ server }: { server: ServerView }) {
 
     return (
       <div className="space-y-3 max-w-5xl mx-auto pb-10">
-        <div className="bg-zinc-50 dark:bg-zinc-900/55 border border-zinc-200 dark:border-zinc-800 rounded-lg px-3 sm:px-4 py-2.5 flex flex-wrap items-center justify-between gap-2">
+        <div className="bg-fill-subtle/55 border border-border-alpha-14 rounded-item px-3 sm:px-4 py-2.5 flex flex-wrap items-center justify-between gap-2">
           <div className="min-w-0 flex items-center gap-2">
-            <FileText className="w-4 h-4 text-zinc-500 shrink-0" />
+            <FileText className="w-4 h-4 text-text-tertiary shrink-0" />
             <span className="font-mono text-xs truncate">{file.path}</span>
             {dirty && <span className="text-[10px] font-mono text-amber-500 shrink-0">● belum disimpan</span>}
           </div>
           <div className="flex items-center gap-2">
             {!unsupported && (
-              <label className="hidden sm:flex items-center gap-1.5 text-[11px] text-zinc-500 cursor-pointer select-none">
+              <label className="hidden sm:flex items-center gap-1.5 text-[11px] text-text-tertiary cursor-pointer select-none">
                 <input
                   type="checkbox"
                   checked={editor.restart}
                   onChange={(e) => setEditor({ ...editor, restart: e.target.checked })}
-                  className="accent-zinc-500"
+                  className="accent-accent-brand-text"
                 />
                 Restart setelah simpan
               </label>
@@ -479,7 +479,7 @@ export default function ServerFilesTab({ server }: { server: ServerView }) {
                 type="button"
                 onClick={saveEditor}
                 disabled={!dirty || editor.saving}
-                className="h-8 px-3 rounded bg-emerald-600 hover:bg-emerald-700 disabled:opacity-40 disabled:cursor-not-allowed text-white text-xs font-medium inline-flex items-center gap-1.5 cursor-pointer"
+                className="h-8 px-3 rounded-control bg-emerald-600 hover:bg-emerald-700 disabled:opacity-40 disabled:cursor-not-allowed text-white text-xs font-medium inline-flex items-center gap-1.5 cursor-pointer"
               >
                 <Save className="w-3.5 h-3.5" />
                 <span>{editor.saving ? 'Menyimpan...' : 'Simpan'}</span>
@@ -488,7 +488,7 @@ export default function ServerFilesTab({ server }: { server: ServerView }) {
             <button
               type="button"
               onClick={closeEditor}
-              className="h-8 px-3 rounded border border-zinc-300 dark:border-zinc-700 text-xs font-medium inline-flex items-center gap-1.5 hover:bg-zinc-100 dark:hover:bg-zinc-800 cursor-pointer"
+              className="h-8 px-3 rounded-control border border-border-alpha-33 text-xs font-medium inline-flex items-center gap-1.5 hover:bg-fill-hover cursor-pointer"
             >
               <X className="w-3.5 h-3.5" />
               <span>Tutup</span>
@@ -497,11 +497,11 @@ export default function ServerFilesTab({ server }: { server: ServerView }) {
         </div>
 
         {unsupported ? (
-          <div className="py-16 px-4 rounded-lg border border-zinc-200 dark:border-zinc-800 text-center space-y-2 bg-zinc-50/40 dark:bg-zinc-900/20">
+          <div className="py-16 px-4 rounded-item border border-border-alpha-14 text-center space-y-2 bg-fill-subtle">
             <div className="text-sm font-semibold">
               {file.binary ? 'File biner tidak bisa diedit' : 'File terlalu besar untuk diedit'}
             </div>
-            <p className="text-xs text-zinc-500">
+            <p className="text-xs text-text-tertiary">
               {formatBytes(file.size)} ·{' '}
               <a href={file.url} target="_blank" rel="noreferrer" className="underline">
                 buka di GitHub
@@ -509,7 +509,7 @@ export default function ServerFilesTab({ server }: { server: ServerView }) {
             </p>
           </div>
         ) : (
-          <div className="bg-[#09090B] border border-zinc-200 dark:border-zinc-800 rounded-lg overflow-hidden flex">
+          <div className="bg-[#09090B] border border-border-alpha-14 rounded-item overflow-hidden flex">
             <div
               ref={gutterRef}
               aria-hidden="true"
@@ -550,7 +550,7 @@ export default function ServerFilesTab({ server }: { server: ServerView }) {
             />
           </div>
         )}
-        <p className="text-[11px] text-zinc-500">
+        <p className="text-[11px] text-text-tertiary">
           Menyimpan membuat commit di branch <span className="font-mono">{server.ref}</span>. Ctrl+S untuk simpan.
         </p>
       </div>
@@ -570,7 +570,7 @@ export default function ServerFilesTab({ server }: { server: ServerView }) {
       onDrop={onDrop}
     >
       {dragging && (
-        <div className="absolute inset-0 z-40 rounded-lg border-2 border-dashed border-emerald-500 bg-emerald-500/10 backdrop-blur-[1px] flex items-center justify-center pointer-events-none">
+        <div className="absolute inset-0 z-40 rounded-item border-2 border-dashed border-emerald-500 bg-emerald-500/10 backdrop-blur-[1px] flex items-center justify-center pointer-events-none">
           <div className="flex flex-col items-center gap-2 text-emerald-600 dark:text-emerald-400">
             <Upload className="w-7 h-7" />
             <span className="text-sm font-semibold">Lepas file di sini untuk upload</span>
@@ -579,19 +579,19 @@ export default function ServerFilesTab({ server }: { server: ServerView }) {
         </div>
       )}
       {busy && busyText && (
-        <div className="rounded-lg border border-zinc-200 dark:border-zinc-800 bg-zinc-50 dark:bg-zinc-900/55 px-3 py-2 text-xs text-zinc-600 dark:text-zinc-300 flex items-center gap-2">
+        <div className="rounded-item border border-border-alpha-14 bg-fill-subtle/55 px-3 py-2 text-xs text-text-secondary flex items-center gap-2">
           <RefreshCw className="w-3.5 h-3.5 animate-spin" />
           <span className="truncate">{busyText}</span>
         </div>
       )}
-      <div className="bg-zinc-50 dark:bg-zinc-900/55 border border-zinc-200 dark:border-zinc-800 rounded-lg px-3 sm:px-4 py-3 flex flex-wrap items-center justify-between gap-3">
+      <div className="bg-fill-subtle/55 border border-border-alpha-14 rounded-item px-3 sm:px-4 py-3 flex flex-wrap items-center justify-between gap-3">
         <div className="flex items-center gap-1 min-w-0 font-mono text-xs">
           {path && (
             <button
               type="button"
               aria-label="Naik satu folder"
               onClick={() => void loadDir(segments.slice(0, -1).join('/'))}
-              className="w-6 h-6 mr-1 rounded flex items-center justify-center text-zinc-500 hover:bg-zinc-200/60 dark:hover:bg-zinc-800 cursor-pointer"
+              className="w-6 h-6 mr-1 rounded-control flex items-center justify-center text-text-tertiary hover:bg-fill-hover cursor-pointer"
             >
               <ArrowLeft className="w-3.5 h-3.5" />
             </button>
@@ -599,7 +599,7 @@ export default function ServerFilesTab({ server }: { server: ServerView }) {
           <button
             type="button"
             onClick={() => void loadDir('')}
-            className={`hover:underline cursor-pointer ${path ? 'text-zinc-500' : 'font-semibold'}`}
+            className={`hover:underline cursor-pointer ${path ? 'text-text-tertiary' : 'font-semibold'}`}
           >
             /
           </button>
@@ -609,12 +609,12 @@ export default function ServerFilesTab({ server }: { server: ServerView }) {
                 type="button"
                 onClick={() => void loadDir(segments.slice(0, i + 1).join('/'))}
                 className={`hover:underline cursor-pointer truncate ${
-                  i === segments.length - 1 ? 'font-semibold' : 'text-zinc-500'
+                  i === segments.length - 1 ? 'font-semibold' : 'text-text-tertiary'
                 }`}
               >
                 {seg}
               </button>
-              {i < segments.length - 1 && <span className="text-zinc-500">/</span>}
+              {i < segments.length - 1 && <span className="text-text-tertiary">/</span>}
             </React.Fragment>
           ))}
         </div>
@@ -625,7 +625,7 @@ export default function ServerFilesTab({ server }: { server: ServerView }) {
             onClick={() => void loadDir(path)}
             disabled={loading}
             aria-label="Muat ulang"
-            className="h-8 w-8 rounded border border-zinc-300 dark:border-zinc-700 flex items-center justify-center hover:bg-zinc-100 dark:hover:bg-zinc-800 cursor-pointer disabled:opacity-50"
+            className="h-8 w-8 rounded-control border border-border-alpha-33 flex items-center justify-center hover:bg-fill-hover cursor-pointer disabled:opacity-50"
           >
             <RefreshCw className={`w-3.5 h-3.5 ${loading ? 'animate-spin' : ''}`} />
           </button>
@@ -633,7 +633,7 @@ export default function ServerFilesTab({ server }: { server: ServerView }) {
             type="button"
             onClick={createFile}
             disabled={busy}
-            className="h-8 px-3 rounded border border-zinc-300 dark:border-zinc-700 text-xs font-medium inline-flex items-center gap-1.5 hover:bg-zinc-100 dark:hover:bg-zinc-800 cursor-pointer disabled:opacity-50"
+            className="h-8 px-3 rounded-control border border-border-alpha-33 text-xs font-medium inline-flex items-center gap-1.5 hover:bg-fill-hover cursor-pointer disabled:opacity-50"
           >
             <FilePlus className="w-3.5 h-3.5" />
             <span>File Baru</span>
@@ -642,7 +642,7 @@ export default function ServerFilesTab({ server }: { server: ServerView }) {
             type="button"
             onClick={createFolder}
             disabled={busy}
-            className="h-8 px-3 rounded border border-zinc-300 dark:border-zinc-700 text-xs font-medium inline-flex items-center gap-1.5 hover:bg-zinc-100 dark:hover:bg-zinc-800 cursor-pointer disabled:opacity-50"
+            className="h-8 px-3 rounded-control border border-border-alpha-33 text-xs font-medium inline-flex items-center gap-1.5 hover:bg-fill-hover cursor-pointer disabled:opacity-50"
           >
             <FolderPlus className="w-3.5 h-3.5" />
             <span>Folder Baru</span>
@@ -651,7 +651,7 @@ export default function ServerFilesTab({ server }: { server: ServerView }) {
             type="button"
             onClick={() => uploadRef.current?.click()}
             disabled={busy}
-            className="h-8 px-3 rounded border border-zinc-300 dark:border-zinc-700 text-xs font-medium inline-flex items-center gap-1.5 hover:bg-zinc-100 dark:hover:bg-zinc-800 cursor-pointer disabled:opacity-50"
+            className="h-8 px-3 rounded-control border border-border-alpha-33 text-xs font-medium inline-flex items-center gap-1.5 hover:bg-fill-hover cursor-pointer disabled:opacity-50"
           >
             <Upload className="w-3.5 h-3.5" />
             <span>Upload / Import</span>
@@ -660,15 +660,15 @@ export default function ServerFilesTab({ server }: { server: ServerView }) {
         </div>
       </div>
 
-      <div className="bg-zinc-50 dark:bg-zinc-900/55 border border-zinc-200 dark:border-zinc-800 rounded-lg">
-        <div className="h-10 px-4 flex items-center gap-3 border-b border-zinc-200 dark:border-zinc-800 text-[11px] text-zinc-500">
+      <div className="bg-fill-subtle/55 border border-border-alpha-14 rounded-item">
+        <div className="h-10 px-4 flex items-center gap-3 border-b border-border-alpha-14 text-[11px] text-text-tertiary">
           <input
             type="checkbox"
             aria-label="Pilih semua"
             checked={allSelected}
             disabled={selectable.length === 0}
             onChange={() => setSelected(allSelected ? new Set() : new Set(selectable.map((e) => e.path)))}
-            className="w-3.5 h-3.5 accent-zinc-500"
+            className="w-3.5 h-3.5 accent-accent-brand-text"
           />
           <span>{entries ? `${entries.length} item` : 'Memuat...'}</span>
         </div>
@@ -682,7 +682,7 @@ export default function ServerFilesTab({ server }: { server: ServerView }) {
         ) : error ? (
           <div className="py-10 px-4 text-center text-xs text-red-500">{error}</div>
         ) : entries && entries.length === 0 ? (
-          <div className="py-10 px-4 text-center text-xs text-zinc-500">Folder kosong.</div>
+          <div className="py-10 px-4 text-center text-xs text-text-tertiary">Folder kosong.</div>
         ) : (
           entries?.map((entry) => {
             const locked = isProtectedPath(entry.path);
@@ -690,10 +690,10 @@ export default function ServerFilesTab({ server }: { server: ServerView }) {
             return (
               <div
                 key={entry.path}
-                className={`h-[53px] px-4 flex items-center gap-3 border-b last:border-b-0 border-zinc-200 dark:border-zinc-800 ${
+                className={`h-[53px] px-4 flex items-center gap-3 border-b last:border-b-0 border-border-alpha-14 ${
                   locked
-                    ? 'bg-zinc-200/50 dark:bg-black/40 opacity-60'
-                    : 'hover:bg-zinc-100/60 dark:hover:bg-zinc-900/60'
+                    ? 'bg-fill opacity-60'
+                    : 'hover:bg-fill-subtle'
                 }`}
                 title={locked ? 'Dilindungi: dipakai untuk menjalankan server' : undefined}
               >
@@ -703,14 +703,14 @@ export default function ServerFilesTab({ server }: { server: ServerView }) {
                   checked={selected.has(entry.path)}
                   disabled={locked}
                   onChange={() => toggle(entry.path)}
-                  className="w-3.5 h-3.5 accent-zinc-500 disabled:cursor-not-allowed"
+                  className="w-3.5 h-3.5 accent-accent-brand-text disabled:cursor-not-allowed"
                 />
                 {entry.type === 'dir' ? (
-                  <Folder className="w-4 h-4 text-zinc-500 shrink-0" />
+                  <Folder className="w-4 h-4 text-text-tertiary shrink-0" />
                 ) : zip ? (
                   <FileArchive className="w-4 h-4 text-amber-500 shrink-0" />
                 ) : (
-                  <FileText className="w-4 h-4 text-zinc-500 shrink-0" />
+                  <FileText className="w-4 h-4 text-text-tertiary shrink-0" />
                 )}
                 <button
                   type="button"
@@ -720,7 +720,7 @@ export default function ServerFilesTab({ server }: { server: ServerView }) {
                   {entry.name}
                 </button>
                 {locked && (
-                  <span className="shrink-0 inline-flex items-center gap-1 text-[10px] font-mono text-zinc-500">
+                  <span className="shrink-0 inline-flex items-center gap-1 text-[10px] font-mono text-text-tertiary">
                     <Lock className="w-3 h-3" />
                     <span className="hidden sm:inline">dilindungi</span>
                   </span>
@@ -730,14 +730,14 @@ export default function ServerFilesTab({ server }: { server: ServerView }) {
                     type="button"
                     onClick={() => void extractZip(entry.path)}
                     disabled={busy}
-                    className="shrink-0 h-7 px-2.5 rounded border border-amber-500/60 text-amber-600 dark:text-amber-400 text-[11px] font-medium inline-flex items-center gap-1 hover:bg-amber-500/10 cursor-pointer disabled:opacity-50"
+                    className="shrink-0 h-7 px-2.5 rounded-control border border-amber-500/60 text-amber-600 dark:text-amber-400 text-[11px] font-medium inline-flex items-center gap-1 hover:bg-amber-500/10 cursor-pointer disabled:opacity-50"
                   >
                     <PackageOpen className="w-3.5 h-3.5" />
                     <span>Extract</span>
                   </button>
                 )}
                 {entry.type === 'file' && (
-                  <span className="text-[11px] font-mono text-zinc-500 shrink-0">{formatBytes(entry.size)}</span>
+                  <span className="text-[11px] font-mono text-text-tertiary shrink-0">{formatBytes(entry.size)}</span>
                 )}
                 <RowMenu
                   entry={entry}
@@ -753,12 +753,12 @@ export default function ServerFilesTab({ server }: { server: ServerView }) {
       </div>
 
       {selected.size > 0 && entries && (
-        <div className="fixed bottom-5 left-1/2 -translate-x-1/2 z-30 flex items-center gap-3 px-4 h-11 rounded-lg border border-zinc-300 dark:border-zinc-700 bg-white dark:bg-[#141920] shadow-xl text-xs">
+        <div className="fixed bottom-5 left-1/2 -translate-x-1/2 z-30 flex items-center gap-3 px-4 h-11 rounded-item text-xs dialog-in glass shadow-pop">
           <span className="font-medium">{selected.size} dipilih</span>
           <button
             type="button"
             onClick={() => void deleteEntries(entries.filter((e) => selected.has(e.path)))}
-            className="h-7 px-3 rounded bg-red-600 hover:bg-red-700 text-white font-medium inline-flex items-center gap-1.5 cursor-pointer"
+            className="h-7 px-3 rounded-control bg-accent-primary hover:opacity-90 text-white font-medium inline-flex items-center gap-1.5 cursor-pointer"
           >
             <Trash2 className="w-3.5 h-3.5" />
             <span>Hapus</span>
@@ -766,7 +766,7 @@ export default function ServerFilesTab({ server }: { server: ServerView }) {
           <button
             type="button"
             onClick={() => setSelected(new Set())}
-            className="h-7 px-2 rounded text-zinc-500 hover:text-zinc-900 dark:hover:text-zinc-100 cursor-pointer"
+            className="h-7 px-2 rounded-control text-text-tertiary hover:text-text-primary cursor-pointer"
           >
             Batal
           </button>

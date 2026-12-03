@@ -1,7 +1,8 @@
 'use client';
 
 import React, { useEffect, useRef, useState, useSyncExternalStore } from 'react';
-import { CheckCircle2, Info, XCircle } from 'lucide-react';
+import { Check, Info, X } from 'lucide-react';
+import { Button, Dialog, FieldLabel, TextInput } from '@/components/ui';
 
 type ToastKind = 'success' | 'info' | 'error';
 
@@ -144,15 +145,13 @@ function PromptBody({
   }
 
   return (
-    <form onSubmit={submit} className="space-y-4">
-      <div>
-        <h2 className="text-sm font-semibold tracking-tight">{dialog.title}</h2>
-      </div>
+    <form onSubmit={submit} className="space-y-4 p-5">
+      <h2 id="dialog-title" className="text-[15px] font-semibold tracking-tight">
+        {dialog.title}
+      </h2>
       <div className="space-y-1.5">
-        <label htmlFor="prompt-input" className="block text-xs font-medium text-zinc-700 dark:text-zinc-300">
-          {dialog.label}
-        </label>
-        <input
+        <FieldLabel htmlFor="prompt-input">{dialog.label}</FieldLabel>
+        <TextInput
           id="prompt-input"
           ref={inputRef}
           value={value}
@@ -160,24 +159,16 @@ function PromptBody({
           placeholder={dialog.placeholder}
           autoComplete="off"
           spellCheck={false}
-          className="w-full h-9 px-3 rounded-md bg-transparent border border-zinc-300 dark:border-zinc-700 text-sm font-mono focus:outline-none focus:border-zinc-950 dark:focus:border-zinc-400"
+          className="font-mono text-[13px]"
         />
       </div>
       <div className="flex justify-end gap-2">
-        <button
-          type="button"
-          onClick={cancel}
-          className="h-8 px-3 rounded border border-zinc-300 dark:border-zinc-700 text-xs font-medium hover:bg-zinc-100 dark:hover:bg-zinc-800 cursor-pointer"
-        >
+        <Button variant="secondary" onClick={cancel}>
           Batal
-        </button>
-        <button
-          type="submit"
-          disabled={!value.trim()}
-          className="h-8 px-3.5 rounded bg-zinc-900 dark:bg-zinc-100 text-white dark:text-zinc-900 text-xs font-medium disabled:opacity-40 cursor-pointer"
-        >
+        </Button>
+        <Button type="submit" disabled={!value.trim()}>
           {dialog.confirmText}
-        </button>
+        </Button>
       </div>
     </form>
   );
@@ -187,96 +178,62 @@ export function Toaster() {
   const snap = useSyncExternalStore(subscribe, () => state, () => EMPTY);
   const { toasts, dialog } = snap;
 
-  useEffect(() => {
+  const closeDialogWith = (value: boolean | null) => {
     if (!dialog) return;
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') {
-        if (dialog.type === 'confirm') dialog.resolve(false);
-        else dialog.resolve(null);
-        closeDialog();
-      }
-    };
-    window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
-  }, [dialog]);
+    if (dialog.type === 'confirm') dialog.resolve(Boolean(value));
+    else dialog.resolve(null);
+    closeDialog();
+  };
 
   return (
     <>
-      <div className="fixed top-3 right-3 z-[100] flex flex-col gap-2 pointer-events-none" aria-live="polite">
+      <div
+        className="pointer-events-none fixed inset-x-0 top-3 z-[300] flex flex-col items-center gap-2 px-3"
+        aria-live="polite"
+      >
         {toasts.map((t) => {
-          const Icon = t.kind === 'success' ? CheckCircle2 : t.kind === 'error' ? XCircle : Info;
-          const color =
-            t.kind === 'success' ? 'text-emerald-500' : t.kind === 'error' ? 'text-red-500' : 'text-sky-500';
+          const Icon = t.kind === 'success' ? Check : t.kind === 'error' ? X : Info;
+          const color = t.kind === 'success' ? '#34A853' : t.kind === 'error' ? '#EA4335' : undefined;
           return (
             <div
               key={t.id}
-              className="toast-in pointer-events-auto max-w-[360px] min-w-[240px] rounded-[0.55rem] border border-zinc-200 dark:border-[#344050] bg-white dark:bg-[#1b222c] text-zinc-900 dark:text-zinc-100 shadow-[0_12px_28px_-8px_rgba(0,0,0,0.4)] px-3.5 py-2.5 flex items-start gap-2.5"
+              className="toast-in pointer-events-auto flex min-h-[38px] w-fit max-w-[min(520px,calc(100vw-24px))] items-start gap-2 rounded-item bg-bg-elevated px-3 py-2 shadow-[0_8px_30px_rgba(0,0,0,0.18)] ring-1 ring-border-alpha-14"
             >
-              <Icon className={`w-4 h-4 mt-0.5 shrink-0 ${color}`} />
+              <span className="mt-[1px] flex shrink-0 text-text-tertiary" style={{ color }}>
+                <Icon className="h-4 w-4" strokeWidth={2.5} />
+              </span>
               <div className="min-w-0">
-                <div className="text-[13px] font-semibold tracking-tight break-words">{t.title}</div>
-                {t.text && (
-                  <div className="text-xs text-zinc-600 dark:text-zinc-400 mt-0.5 break-words">{t.text}</div>
-                )}
+                <div className="break-words text-[13px] font-semibold leading-tight text-text-primary">{t.title}</div>
+                {t.text && <div className="mt-0.5 break-words text-[12.5px] leading-snug text-text-tertiary">{t.text}</div>}
               </div>
             </div>
           );
         })}
       </div>
 
-      {dialog && (
-        <div className="fixed inset-0 z-[110] flex items-center justify-center p-4">
-          <div
-            className="absolute inset-0 bg-black/60"
-            onClick={() => {
-              if (dialog.type === 'confirm') dialog.resolve(false);
-              else dialog.resolve(null);
-              closeDialog();
-            }}
-          />
-          <div
-            role="dialog"
-            aria-modal="true"
-            className="toast-in relative w-full max-w-sm rounded-[0.65rem] border border-zinc-200 dark:border-[#2c3746] bg-white dark:bg-[#141920] text-zinc-900 dark:text-zinc-100 p-5 shadow-[0_24px_48px_-12px_rgba(0,0,0,0.6)]"
-          >
-            {dialog.type === 'confirm' ? (
-              <div className="space-y-4">
-                <div className="space-y-1.5">
-                  <h2 className="text-sm font-semibold tracking-tight">{dialog.title}</h2>
-                  <p className="text-xs leading-relaxed text-zinc-600 dark:text-zinc-400">{dialog.text}</p>
-                </div>
-                <div className="flex justify-end gap-2">
-                  <button
-                    type="button"
-                    onClick={() => {
-                      dialog.resolve(false);
-                      closeDialog();
-                    }}
-                    className="h-8 px-3 rounded border border-zinc-300 dark:border-zinc-700 text-xs font-medium hover:bg-zinc-100 dark:hover:bg-zinc-800 cursor-pointer"
-                  >
-                    {dialog.cancelText}
-                  </button>
-                  <button
-                    type="button"
-                    autoFocus
-                    onClick={() => {
-                      dialog.resolve(true);
-                      closeDialog();
-                    }}
-                    className={`h-8 px-3.5 rounded text-white text-xs font-medium cursor-pointer ${
-                      dialog.destructive ? 'bg-red-600 hover:bg-red-700' : 'bg-cyan-600 hover:bg-cyan-700'
-                    }`}
-                  >
-                    {dialog.confirmText}
-                  </button>
-                </div>
+      <Dialog open={Boolean(dialog)} onOpenChange={() => closeDialogWith(null)} maxWidth={380} zIndex={310} labelledBy="dialog-title">
+        {dialog &&
+          (dialog.type === 'confirm' ? (
+            <div className="space-y-4 p-5">
+              <div className="space-y-1.5">
+                <h2 id="dialog-title" className="text-[15px] font-semibold tracking-tight">
+                  {dialog.title}
+                </h2>
+                <p className="text-[13px] leading-relaxed text-text-secondary">{dialog.text}</p>
               </div>
-            ) : (
-              <PromptBody dialog={dialog} />
-            )}
-          </div>
-        </div>
-      )}
+              <div className="flex justify-end gap-2">
+                <Button variant="secondary" onClick={() => closeDialogWith(false)}>
+                  {dialog.cancelText}
+                </Button>
+                <Button variant={dialog.destructive ? 'danger' : 'primary'} autoFocus onClick={() => closeDialogWith(true)}>
+                  {dialog.confirmText}
+                </Button>
+              </div>
+            </div>
+          ) : (
+            <PromptBody dialog={dialog} />
+          ))}
+      </Dialog>
     </>
   );
 }

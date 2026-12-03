@@ -67,6 +67,23 @@ export interface FileContent {
   url: string;
 }
 
+/** Satu titik data resource dari agent. null = tidak tersedia di perangkat itu. */
+export interface MetricSample {
+  t: number;
+  cpu: number | null; // persen 0-100 (seluruh CPU)
+  mem: number | null; // byte terpakai
+  rx: number | null; // byte per detik
+  tx: number | null;
+}
+
+export interface AgentMetrics {
+  cores: number | null;
+  /** device = seluruh perangkat; processes = hanya proses yang boleh dibaca (Android). */
+  cpuScope: 'device' | 'processes' | null;
+  memTotal: number | null;
+  samples: MetricSample[];
+}
+
 export interface ConsoleSnapshot {
   status: ServerStatus;
   run: RunSummary | null;
@@ -77,6 +94,8 @@ export interface ConsoleSnapshot {
   gen?: number;
   reset?: boolean;
   agentOnline?: boolean;
+  /** Hanya mode agent: grafik CPU, memori, jaringan dari komputer/HP. */
+  metrics?: AgentMetrics;
 }
 
 export interface SecretInfo {

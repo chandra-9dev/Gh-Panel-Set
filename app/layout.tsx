@@ -1,13 +1,13 @@
 import type { Metadata, Viewport } from 'next';
 import './globals.css';
 
-const name = process.env.NEXT_PUBLIC_PANEL_NAME?.trim() || 'cmnty';
+const name = process.env.NEXT_PUBLIC_PANEL_NAME?.trim() || 'Ghpanel';
 
 export const viewport: Viewport = {
   width: 'device-width',
   initialScale: 1,
   themeColor: [
-    { media: '(prefers-color-scheme: dark)', color: '#09090B' },
+    { media: '(prefers-color-scheme: dark)', color: '#0a0a0a' },
     { media: '(prefers-color-scheme: light)', color: '#ffffff' },
   ],
 };
@@ -25,7 +25,7 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
   return (
     <html lang="id" className="dark" suppressHydrationWarning>
       <body
-        className="font-sans antialiased bg-white text-zinc-950 dark:bg-[#09090B] dark:text-zinc-100 selection:bg-zinc-900 selection:text-white dark:selection:bg-zinc-100 dark:selection:text-zinc-950"
+        className="font-sans antialiased bg-bg-surface text-text-primary"
         suppressHydrationWarning
       >
         {children}

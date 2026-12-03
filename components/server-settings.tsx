@@ -11,10 +11,10 @@ import { usePanel } from './panel-shell';
 import ServerAgentCard from './server-agent';
 import ServerRunnerCard from './server-runner';
 
-const sectionClass = 'bg-zinc-50 dark:bg-zinc-900/55 border border-zinc-200 dark:border-zinc-800 rounded-lg';
+const sectionClass = 'bg-fill-subtle/55 border border-border-alpha-14 rounded-item';
 const inputClass =
-  'w-full h-9 px-3 rounded-md bg-transparent border border-zinc-300 dark:border-zinc-700 text-sm focus:outline-none focus:border-zinc-950 dark:focus:border-zinc-400';
-const labelClass = 'block text-xs font-medium text-zinc-700 dark:text-zinc-300';
+  'w-full h-9 px-3 rounded-control bg-fill border border-transparent text-sm text-text-primary placeholder:text-text-tertiary transition-colors duration-200 focus:outline-none focus:bg-fill-hover';
+const labelClass = 'block text-xs font-medium text-text-secondary';
 
 type SaveState = 'idle' | 'saving' | 'saved' | 'error';
 
@@ -174,11 +174,11 @@ export default function ServerSettingsTab({ server }: { server: ServerView }) {
   return (
     <div className="space-y-5 max-w-3xl mx-auto pb-10">
       <section className={sectionClass}>
-        <div className="px-4 sm:px-5 h-12 flex items-center justify-between border-b border-zinc-200 dark:border-zinc-800">
-          <h2 className="text-xs font-semibold uppercase tracking-wider text-zinc-700 dark:text-zinc-300">Umum</h2>
+        <div className="px-4 sm:px-5 h-12 flex items-center justify-between border-b border-border-alpha-14">
+          <h2 className="text-xs font-semibold uppercase tracking-wider text-text-secondary">Umum</h2>
           <span
             className={`text-[11px] font-mono ${
-              saveState === 'error' ? 'text-red-500' : saveState === 'saved' ? 'text-emerald-500' : 'text-zinc-500'
+              saveState === 'error' ? 'text-red-500' : saveState === 'saved' ? 'text-emerald-500' : 'text-text-tertiary'
             }`}
           >
             {saveState === 'saving'
@@ -240,12 +240,12 @@ export default function ServerSettingsTab({ server }: { server: ServerView }) {
       </section>
 
       <section className={sectionClass}>
-        <div className="px-4 sm:px-5 min-h-12 py-2 flex flex-wrap items-center justify-between gap-2 border-b border-zinc-200 dark:border-zinc-800">
+        <div className="px-4 sm:px-5 min-h-12 py-2 flex flex-wrap items-center justify-between gap-2 border-b border-border-alpha-14">
           <div>
-            <h2 className="text-xs font-semibold uppercase tracking-wider text-zinc-700 dark:text-zinc-300">
+            <h2 className="text-xs font-semibold uppercase tracking-wider text-text-secondary">
               Startup Command
             </h2>
-            <p className="text-[11px] text-zinc-500">Dijalankan saat tombol Start ditekan.</p>
+            <p className="text-[11px] text-text-tertiary">Dijalankan saat tombol Start ditekan.</p>
           </div>
           {!cmdEditing && (
             <div className="flex items-center gap-2">
@@ -254,7 +254,7 @@ export default function ServerSettingsTab({ server }: { server: ServerView }) {
                   type="button"
                   disabled={cmdBusy}
                   onClick={() => void saveStartup('')}
-                  className="h-8 px-3 rounded border border-zinc-300 dark:border-zinc-700 text-xs font-medium inline-flex items-center gap-1.5 hover:bg-zinc-100 dark:hover:bg-zinc-800 cursor-pointer disabled:opacity-50"
+                  className="h-8 px-3 rounded-control border border-border-alpha-33 text-xs font-medium inline-flex items-center gap-1.5 hover:bg-fill-hover cursor-pointer disabled:opacity-50"
                 >
                   <RotateCcw className="w-3.5 h-3.5" />
                   <span>Default</span>
@@ -266,7 +266,7 @@ export default function ServerSettingsTab({ server }: { server: ServerView }) {
                   setCmdDraft(startCmd ?? '');
                   setCmdEditing(true);
                 }}
-                className="h-8 px-3 rounded border border-zinc-300 dark:border-zinc-700 text-xs font-medium inline-flex items-center gap-1.5 hover:bg-zinc-100 dark:hover:bg-zinc-800 cursor-pointer"
+                className="h-8 px-3 rounded-control border border-border-alpha-33 text-xs font-medium inline-flex items-center gap-1.5 hover:bg-fill-hover cursor-pointer"
               >
                 <Pencil className="w-3.5 h-3.5" />
                 <span>Edit</span>
@@ -298,30 +298,30 @@ export default function ServerSettingsTab({ server }: { server: ServerView }) {
                 <button
                   type="button"
                   onClick={() => setCmdEditing(false)}
-                  className="h-8 px-3 rounded border border-zinc-300 dark:border-zinc-700 text-xs font-medium hover:bg-zinc-100 dark:hover:bg-zinc-800 cursor-pointer"
+                  className="h-8 px-3 rounded-control bg-border-alpha-14 text-text-primary text-xs font-medium hover:bg-border-alpha-33 active:scale-[0.96] transition-[background-color,transform] cursor-pointer"
                 >
                   Batal
                 </button>
                 <button
                   type="submit"
                   disabled={cmdBusy}
-                  className="h-8 px-3.5 rounded bg-zinc-900 dark:bg-zinc-100 text-white dark:text-zinc-900 text-xs font-medium disabled:opacity-50 cursor-pointer"
+                  className="h-8 px-3.5 rounded-control bg-btn-primary-bg text-btn-primary-text text-xs font-medium disabled:opacity-50 cursor-pointer"
                 >
                   {cmdBusy ? 'Menyimpan...' : 'Simpan'}
                 </button>
               </div>
             </form>
           ) : (
-            <div className="rounded-md bg-[#09090B] border border-zinc-800 px-3 py-2.5 flex items-center gap-2 font-mono text-xs text-zinc-100 overflow-x-auto">
-              <Terminal className="w-3.5 h-3.5 text-zinc-500 shrink-0" />
+            <div className="rounded-control bg-[#09090B] border border-zinc-800 px-3 py-2.5 flex items-center gap-2 font-mono text-xs text-zinc-100 overflow-x-auto">
+              <Terminal className="w-3.5 h-3.5 text-text-tertiary shrink-0" />
               {startCmd ? (
                 <span className="whitespace-pre">{startCmd}</span>
               ) : (
-                <span className="text-zinc-500 whitespace-pre">Default: cari file bot otomatis (main.py, index.js, npm start)</span>
+                <span className="text-text-tertiary whitespace-pre">Default: cari file bot otomatis (main.py, index.js, npm start)</span>
               )}
             </div>
           )}
-          <p className="text-[11px] leading-relaxed text-zinc-500">
+          <p className="text-[11px] leading-relaxed text-text-tertiary">
             Satu baris. Sambung beberapa perintah dengan <span className="font-mono">&amp;&amp;</span>. Dijalankan dari folder repo
             setelah runtime dan paket terpasang. Kosong atau Default = deteksi otomatis. Disimpan sebagai secret{' '}
             <span className="font-mono">START_CMD</span>.
@@ -334,13 +334,13 @@ export default function ServerSettingsTab({ server }: { server: ServerView }) {
       {server.mode !== 'agent' && <ServerRunnerCard server={server} />}
 
       <section className={sectionClass}>
-        <div className="px-4 sm:px-5 h-12 flex items-center border-b border-zinc-200 dark:border-zinc-800">
-          <h2 className="text-xs font-semibold uppercase tracking-wider text-zinc-700 dark:text-zinc-300">
+        <div className="px-4 sm:px-5 h-12 flex items-center border-b border-border-alpha-14">
+          <h2 className="text-xs font-semibold uppercase tracking-wider text-text-secondary">
             Secrets (Environment Bot)
           </h2>
         </div>
         <div className="p-4 sm:p-5 space-y-4">
-          <p className="text-xs leading-relaxed text-zinc-500">
+          <p className="text-xs leading-relaxed text-text-tertiary">
             Secret dienkripsi sebelum dikirim ke GitHub dan tidak bisa dibaca lagi. Workflow bawaan membaca secret{' '}
             <span className="font-mono">TOKEN</span> sebagai environment <span className="font-mono">TOKEN</span>.
           </p>
@@ -348,23 +348,23 @@ export default function ServerSettingsTab({ server }: { server: ServerView }) {
           {secretsError ? (
             <div className="text-xs text-red-500">{secretsError}</div>
           ) : secrets === null ? (
-            <div className="text-xs text-zinc-500">Memuat...</div>
+            <div className="text-xs text-text-tertiary">Memuat...</div>
           ) : secrets.length === 0 ? (
-            <div className="py-4 text-center text-xs text-zinc-500 rounded border border-dashed border-zinc-300 dark:border-zinc-800">
+            <div className="py-4 text-center text-xs text-text-tertiary rounded-control border border-dashed border-border-alpha-33">
               Belum ada secret.
             </div>
           ) : (
-            <ul className="rounded border border-zinc-200 dark:border-zinc-800 divide-y divide-zinc-200 dark:divide-zinc-800">
+            <ul className="rounded-control border border-border-alpha-14 divide-y divide-border-alpha-14">
               {secrets.map((s) => (
                 <li key={s.name} className="h-11 px-3 flex items-center gap-3 text-xs">
-                  <KeyRound className="w-3.5 h-3.5 text-zinc-500 shrink-0" />
+                  <KeyRound className="w-3.5 h-3.5 text-text-tertiary shrink-0" />
                   <span className="font-mono font-medium flex-1 truncate">{s.name}</span>
-                  <span className="text-[11px] text-zinc-500 hidden sm:inline">{formatDateTime(s.updatedAt)}</span>
+                  <span className="text-[11px] text-text-tertiary hidden sm:inline">{formatDateTime(s.updatedAt)}</span>
                   <button
                     type="button"
                     onClick={() => void removeSecret(s)}
                     aria-label={`Hapus ${s.name}`}
-                    className="w-7 h-7 rounded flex items-center justify-center text-zinc-500 hover:text-red-500 hover:bg-red-500/10 cursor-pointer"
+                    className="w-7 h-7 rounded-control flex items-center justify-center text-text-tertiary hover:text-red-500 hover:bg-red-500/10 cursor-pointer"
                   >
                     <Trash2 className="w-3.5 h-3.5" />
                   </button>
@@ -405,7 +405,7 @@ export default function ServerSettingsTab({ server }: { server: ServerView }) {
             <button
               type="submit"
               disabled={secretBusy}
-              className="h-9 px-4 rounded-md bg-zinc-900 dark:bg-zinc-100 text-white dark:text-zinc-900 text-xs font-medium disabled:opacity-50 cursor-pointer"
+              className="h-9 px-4 rounded-control bg-btn-primary-bg text-btn-primary-text text-xs font-medium disabled:opacity-50 cursor-pointer"
             >
               {secretBusy ? 'Menyimpan...' : 'Simpan Secret'}
             </button>
@@ -413,18 +413,18 @@ export default function ServerSettingsTab({ server }: { server: ServerView }) {
         </div>
       </section>
 
-      <section className="border border-red-500/30 rounded-lg bg-red-500/[0.04]">
+      <section className="border border-red-500/30 rounded-item bg-red-500/[0.04]">
         <div className="px-4 sm:px-5 h-12 flex items-center border-b border-red-500/20">
           <h2 className="text-xs font-semibold uppercase tracking-wider text-red-500">Zona Bahaya</h2>
         </div>
         <div className="p-4 sm:p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-          <p className="text-xs leading-relaxed text-zinc-500 max-w-md">
+          <p className="text-xs leading-relaxed text-text-tertiary max-w-md">
             Hapus server dari panel. Repo dan workflow di GitHub tidak ikut terhapus.
           </p>
           <button
             type="button"
             onClick={deleteServer}
-            className="h-8 px-4 rounded bg-red-600 hover:bg-red-700 text-white text-xs font-medium inline-flex items-center gap-1.5 cursor-pointer shrink-0"
+            className="h-8 px-4 rounded-control bg-accent-primary hover:opacity-90 text-white text-xs font-medium inline-flex items-center gap-1.5 cursor-pointer shrink-0"
           >
             <Trash2 className="w-3.5 h-3.5" />
             <span>Hapus dari Panel</span>

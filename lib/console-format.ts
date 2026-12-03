@@ -67,10 +67,10 @@ export function parseLogLine(raw: string): ParsedLine {
     return { kind: 'warning', time, segments: [{ text: body.slice(11), className: 'text-amber-400' }] };
   }
   if (body.startsWith('##[debug]')) {
-    return { kind: 'debug', time, segments: [{ text: body.slice(9), className: 'text-zinc-600' }] };
+    return { kind: 'debug', time, segments: [{ text: body.slice(9), className: 'text-text-tertiary' }] };
   }
   if (body.startsWith('[command]')) {
-    return { kind: 'command', time, segments: [{ text: body, className: 'text-zinc-500' }] };
+    return { kind: 'command', time, segments: [{ text: body, className: 'text-text-tertiary' }] };
   }
   return { kind: 'normal', time, segments: tokenize(body) };
 }

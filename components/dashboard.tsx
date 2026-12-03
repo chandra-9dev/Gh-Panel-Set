@@ -4,6 +4,7 @@ import React, { useMemo, useState } from 'react';
 import Link from 'next/link';
 import { Plus, Search } from 'lucide-react';
 import { usePanel } from './panel-shell';
+import { Badge, Button, Panel, SegmentedControl, TextInput, type BadgeTone } from './ui';
 import { DashboardContentSkeleton } from './skeletons';
 import { formatDuration, runtimeLabel, timeAgo } from '@/lib/format';
 import { statusLabel } from '@/lib/status';
@@ -12,14 +13,18 @@ import type { ServerStatus } from '@/lib/types';
 export function statusBadgeClass(status: ServerStatus): string {
   switch (status) {
     case 'running':
-      return 'bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 border-emerald-500/30';
+      return 'bg-emerald-500/12 text-emerald-600 dark:text-emerald-400';
     case 'error':
-      return 'bg-red-500/10 text-red-600 dark:text-red-400 border-red-500/30';
+      return 'bg-accent-primary/12 text-accent-primary';
     case 'starting':
-      return 'bg-amber-500/10 text-amber-600 dark:text-amber-400 border-amber-500/30';
+      return 'bg-amber-500/14 text-amber-600 dark:text-amber-400';
     default:
-      return 'bg-zinc-500/10 text-zinc-600 dark:text-zinc-400 border-zinc-500/30';
+      return 'bg-fill text-text-secondary';
   }
+}
+
+function statusTone(status: ServerStatus): BadgeTone {
+  return status === 'running' ? 'success' : status === 'error' ? 'danger' : status === 'starting' ? 'warning' : 'neutral';
 }
 
 export default function ServersDashboardView() {
@@ -43,96 +48,77 @@ export default function ServersDashboardView() {
   return (
     <div className="space-y-6">
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-        <div className="relative flex-1 sm:max-w-sm">
-          <Search className="w-3.5 h-3.5 text-zinc-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
-          <input
-            type="search"
-            aria-label="Cari server"
-            value={searchQuery}
-            onChange={(e) => setSearchQuery(e.target.value)}
-            placeholder="Cari nama atau repo server..."
-            className="w-full h-9 pl-8 pr-3 rounded bg-white dark:bg-zinc-900 border border-zinc-300 dark:border-zinc-700 text-xs text-zinc-900 dark:text-zinc-100 focus:outline-none focus:border-zinc-500"
-          />
-        </div>
-
-        <div
-          className="w-full sm:w-auto flex flex-wrap items-center gap-1 p-1 bg-zinc-100 dark:bg-zinc-900 border border-zinc-300 dark:border-zinc-700 rounded"
-          role="group"
-          aria-label="Filter runtime server"
-        >
-          {(['all', 'nodejs', 'python'] as const).map((item) => (
-            <button
-              key={item}
-              type="button"
-              onClick={() => setRuntimeFilter(item)}
-              className={`flex-1 sm:flex-initial h-7 px-2.5 sm:px-3 text-xs font-medium rounded transition-colors cursor-pointer whitespace-nowrap text-center ${
-                runtimeFilter === item
-                  ? 'bg-white dark:bg-zinc-800 text-zinc-900 dark:text-zinc-100 shadow-xs'
-                  : 'text-zinc-600 dark:text-zinc-400 hover:text-zinc-900 dark:hover:text-zinc-200'
-              }`}
-            >
-              {item === 'all' ? 'Semua Runtime' : item === 'nodejs' ? 'Node.js' : 'Python'}
-            </button>
-          ))}
-        </div>
+        <TextInput
+          type="search"
+          aria-label="Cari server"
+          value={searchQuery}
+          onChange={(e) => setSearchQuery(e.target.value)}
+          placeholder="Cari nama atau repo server..."
+          icon={<Search className="w-3.5 h-3.5" />}
+          size="sm"
+          wrapperClassName="flex-1 sm:max-w-sm"
+        />
+        <SegmentedControl
+          ariaLabel="Filter runtime server"
+          value={runtimeFilter}
+          onChange={setRuntimeFilter}
+          options={[
+            { value: 'all', label: 'Semua Runtime' },
+            { value: 'nodejs', label: 'Node.js' },
+            { value: 'python', label: 'Python' },
+          ]}
+        />
       </div>
 
       {filteredServers.length === 0 ? (
-        <div className="py-16 px-4 rounded-lg border border-zinc-200 dark:border-zinc-800 text-center space-y-3 bg-zinc-50/40 dark:bg-zinc-900/20">
-          <div className="text-sm font-semibold text-zinc-800 dark:text-zinc-200">
+        <Panel variant="card" className="py-16 px-4 text-center space-y-3 page-transition">
+          <div className="text-[15px] font-semibold text-text-primary">
             {servers.length === 0 ? 'Belum ada server yang dibuat' : 'Tidak ada server yang cocok'}
           </div>
-          <p className="text-xs text-zinc-500 max-w-sm mx-auto">
+          <p className="text-[13px] text-text-secondary max-w-sm mx-auto">
             Buat server baru atau hubungkan repo GitHub yang sudah punya workflow untuk menjalankan bot lewat GitHub
             Actions.
           </p>
           {servers.length === 0 && (
             <div className="pt-2">
-              <button
-                type="button"
-                onClick={openCreateModal}
-                className="h-8 px-4 rounded bg-zinc-900 dark:bg-zinc-100 text-white dark:text-zinc-900 text-xs font-medium inline-flex items-center gap-1.5 cursor-pointer"
-              >
+              <Button onClick={openCreateModal}>
                 <Plus className="w-3.5 h-3.5" />
                 <span>Buat Server</span>
-              </button>
+              </Button>
             </div>
           )}
-        </div>
+        </Panel>
       ) : (
         <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
-          {filteredServers.map((srv) => (
+          {filteredServers.map((srv, i) => (
             <Link
               key={srv.id}
               href={`/server/${encodeURIComponent(srv.id)}`}
-              className="group bg-zinc-50/80 dark:bg-zinc-900/60 border border-zinc-200 dark:border-zinc-800 hover:border-zinc-400 dark:hover:border-zinc-600 rounded-lg p-4 flex flex-col justify-between transition-all shadow-xs hover:shadow-md"
+              style={{ '--i': Math.min(i, 12) } as React.CSSProperties}
+              className="stagger-in group bg-fill-subtle hover:bg-fill border border-border-alpha-14 rounded-item p-4 flex flex-col justify-between transition-[background-color,transform] duration-200 active:scale-[0.985]"
             >
               <div className="space-y-3 min-w-0">
                 <div className="flex items-start justify-between gap-2">
                   <div className="min-w-0">
-                    <div className="text-[11px] font-mono text-zinc-500 uppercase truncate">
+                    <div className="text-[11px] font-mono text-text-tertiary uppercase truncate">
                       {runtimeLabel(srv.runtime, srv.language)} · {srv.repo}
                     </div>
-                    <h3 className="text-sm font-bold text-zinc-900 dark:text-zinc-100 group-hover:text-zinc-950 dark:group-hover:text-white mt-0.5 truncate">
+                    <h3 className="text-sm font-bold text-text-primary mt-0.5 truncate">
                       {srv.name}
                     </h3>
                   </div>
-                  <span
-                    className={`inline-flex items-center px-2 py-0.5 rounded text-[10px] font-medium border shrink-0 ${statusBadgeClass(
-                      srv.status
-                    )}`}
-                  >
+                  <Badge tone={statusTone(srv.status)} dot pulse={srv.status === 'starting'} className="shrink-0">
                     {statusLabel(srv.status)}
-                  </span>
+                  </Badge>
                 </div>
 
-                <div className="p-2 rounded bg-white dark:bg-zinc-950 border border-zinc-200 dark:border-zinc-800/80 font-mono text-[11px] text-zinc-600 dark:text-zinc-400 truncate">
+                <div className="p-2 rounded-control bg-fill font-mono text-[11px] text-text-secondary truncate">
                   {srv.error ? srv.error : `.github/workflows/${srv.workflow} · ${srv.ref}`}
                 </div>
               </div>
 
-              <div className="pt-4 mt-4 border-t border-zinc-200 dark:border-zinc-800 flex flex-wrap items-center justify-between gap-2 text-xs">
-                <div className="font-mono text-zinc-500 text-[11px] flex items-center gap-2 min-w-0">
+              <div className="pt-4 mt-4 border-t border-border-alpha-14 flex flex-wrap items-center justify-between gap-2 text-xs">
+                <div className="font-mono text-text-tertiary text-[11px] flex items-center gap-2 min-w-0">
                   {srv.status === 'running' ? (
                     <>
                       <span>UP: {formatDuration(srv.uptimeSeconds)}</span>
@@ -149,7 +135,7 @@ export default function ServersDashboardView() {
                     <span>Belum pernah jalan</span>
                   )}
                 </div>
-                <span className="font-medium text-zinc-900 dark:text-zinc-100 group-hover:underline text-xs shrink-0">
+                <span className="font-medium text-text-primary text-xs shrink-0 transition-transform duration-200 group-hover:translate-x-0.5">
                   Kelola &rarr;
                 </span>
               </div>

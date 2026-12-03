@@ -10,13 +10,14 @@
 //   --env <file>         file KEY=VALUE untuk bot, mis. TOKEN=... (default ./agent.env)
 //   --gh-token <token>   token GitHub untuk clone repo private (atau GH_TOKEN di agent.env)
 //   --no-sync            jangan git clone/pull, pakai isi folder apa adanya
+//   --no-stats           jangan kirim grafik CPU/memori/jaringan ke panel
 import { spawn, spawnSync } from 'node:child_process';
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 
-const VERSION = '1.0.0';
+const VERSION = '1.1.1';
 const isWin = process.platform === 'win32';
 
 // ---------- argumen ----------
@@ -28,7 +29,7 @@ const opt = (n) => {
 };
 
 if (flag('help') || flag('h')) {
-  console.log('node agent.mjs --panel <url> --token <token> [--dir ./bot] [--env ./agent.env] [--gh-token <t>] [--no-sync]');
+  console.log('node agent.mjs --panel <url> --token <token> [--dir ./bot] [--env ./agent.env] [--gh-token <t>] [--no-sync] [--no-stats]');
   process.exit(0);
 }
 if (Number(process.versions.node.split('.')[0]) < 18) {
@@ -49,6 +50,7 @@ if (!/^https:\/\//.test(panel) && !/^http:\/\/(localhost|127\.0\.0\.1)(:|\/|$)/.
 const dir = path.resolve(opt('dir') || './bot');
 const envFile = path.resolve(opt('env') || './agent.env');
 const noSync = flag('no-sync');
+const noStats = flag('no-stats');
 
 function readEnvFile() {
   const out = {};
@@ -146,6 +148,225 @@ async function flush() {
 function fatal(msg) {
   console.error(`\nGAGAL: ${msg} Buat token baru di panel (Pengaturan > Agent Komputer Sendiri).`);
   process.exit(1);
+}
+
+// ---------- resource komputer / HP (CPU, memori, jaringan) ----------
+// Angka milik seluruh perangkat, bukan hanya bot. Yang tidak bisa dibaca dikirim null
+// (mis. /proc dibatasi di Android), panel menampilkannya sebagai "—".
+const STATS_MS = 3000;
+
+function readFileSafe(file) {
+  try {
+    return fs.readFileSync(file, 'utf8');
+  } catch {
+    return null;
+  }
+}
+
+function cpuTimes() {
+  const cpus = os.cpus();
+  if (cpus && cpus.length) {
+    let idle = 0;
+    let total = 0;
+    for (const c of cpus) {
+      idle += c.times.idle;
+      total += c.times.user + c.times.nice + c.times.sys + c.times.idle + c.times.irq;
+    }
+    if (total > 0) return { idle, total };
+  }
+  // Android/Termux: os.cpus() bisa kosong, coba /proc/stat
+  const m = (readFileSafe('/proc/stat') ?? '').match(/^cpu\s+(.+)$/m);
+  if (!m) return null;
+  const v = m[1].trim().split(/\s+/).map(Number);
+  if (v.length < 4 || v.some((n) => !Number.isFinite(n))) return null;
+  return { idle: v[3] + (v[4] || 0), total: v.reduce((a, b) => a + b, 0) };
+}
+
+function memInfo() {
+  const mi = readFileSafe('/proc/meminfo');
+  if (mi) {
+    const get = (k) => {
+      const m = mi.match(new RegExp(`^${k}:\\s+(\\d+)\\s*kB`, 'm'));
+      return m ? Number(m[1]) * 1024 : null;
+    };
+    const total = get('MemTotal');
+    const avail = get('MemAvailable') ?? get('MemFree');
+    if (total && avail !== null) return { total, used: Math.max(0, total - avail) };
+  }
+  const total = os.totalmem();
+  return total ? { total, used: Math.max(0, total - os.freemem()) } : { total: null, used: null };
+}
+
+/** Total byte masuk/keluar semua antarmuka (kecuali loopback). null kalau tidak bisa dibaca. */
+function netBytes() {
+  try {
+    if (process.platform === 'linux' || process.platform === 'android') {
+      const raw = readFileSafe('/proc/net/dev');
+      if (!raw) return netSys();
+      let rx = 0;
+      let tx = 0;
+      for (const line of raw.split('\n').slice(2)) {
+        const [name, rest] = line.split(':');
+        if (!rest || name.trim() === 'lo') continue;
+        const f = rest.trim().split(/\s+/).map(Number);
+        rx += f[0] || 0;
+        tx += f[8] || 0;
+      }
+      return rx || tx ? { rx, tx } : netSys() ?? { rx, tx };
+    }
+    if (process.platform === 'darwin') {
+      const out = spawnSync('netstat', ['-ib'], { encoding: 'utf8', timeout: 2000 }).stdout ?? '';
+      const seen = new Set();
+      let rx = 0;
+      let tx = 0;
+      for (const line of out.split('\n').slice(1)) {
+        const t = line.trim().split(/\s+/);
+        if (t.length < 8 || !t[2]?.startsWith('<Link#') || t[0].startsWith('lo') || seen.has(t[0])) continue;
+        seen.add(t[0]);
+        rx += Number(t[t.length - 5]) || 0;
+        tx += Number(t[t.length - 2]) || 0;
+      }
+      return { rx, tx };
+    }
+    if (isWin) {
+      // `netstat -e`: baris pertama berisi dua angka (diterima, terkirim), apa pun bahasanya
+      const out = spawnSync('netstat', ['-e'], { encoding: 'utf8', timeout: 2000, windowsHide: true }).stdout ?? '';
+      const m = out.match(/^\s*\S+\s+(\d+)\s+(\d+)\s*$/m);
+      return m ? { rx: Number(m[1]), tx: Number(m[2]) } : null;
+    }
+  } catch {
+    // tidak bisa dibaca
+  }
+  return null;
+}
+
+const CLK_TCK = 100;
+const coreCount = () => os.cpus().length || (typeof os.availableParallelism === 'function' ? os.availableParallelism() : 0) || null;
+
+/** Total tick CPU tiap proses yang boleh dibaca (di Android hanya proses milik app ini, mis. Termux). */
+function procTicks() {
+  if (process.platform !== 'linux' && process.platform !== 'android') return null;
+  let names;
+  try {
+    names = fs.readdirSync('/proc');
+  } catch {
+    return null;
+  }
+  const map = new Map();
+  for (const n of names) {
+    if (!/^\d+$/.test(n)) continue;
+    const raw = readFileSafe(`/proc/${n}/stat`);
+    const rp = raw ? raw.lastIndexOf(')') : -1;
+    if (rp < 0) continue;
+    const f = raw.slice(rp + 2).split(' ');
+    const t = Number(f[11]) + Number(f[12]); // utime + stime
+    if (Number.isFinite(t)) map.set(n, t);
+  }
+  return map.size ? map : null;
+}
+
+/** Cadangan CPU: persen dari seluruh core, hanya dari proses yang terlihat. */
+function procCpu(prev, cur, secs) {
+  const cores = coreCount();
+  if (!prev || !cur || !cores) return null;
+  let delta = 0;
+  for (const [pid, t] of cur) {
+    const p = prev.get(pid);
+    delta += p === undefined ? t : Math.max(0, t - p);
+  }
+  return Math.min(100, (delta / CLK_TCK / (secs * cores)) * 100);
+}
+
+/** Cadangan jaringan: counter per antarmuka di sysfs (kadang masih terbuka saat /proc/net ditutup). */
+function netSys() {
+  try {
+    const base = '/sys/class/net';
+    let rx = 0;
+    let tx = 0;
+    let ok = false;
+    for (const name of fs.readdirSync(base)) {
+      if (name === 'lo') continue;
+      const a = Number(readFileSafe(`${base}/${name}/statistics/rx_bytes`));
+      const b = Number(readFileSafe(`${base}/${name}/statistics/tx_bytes`));
+      if (Number.isFinite(a) && Number.isFinite(b) && readFileSafe(`${base}/${name}/statistics/rx_bytes`) !== null) {
+        rx += a;
+        tx += b;
+        ok = true;
+      }
+    }
+    return ok ? { rx, tx } : null;
+  } catch {
+    return null;
+  }
+}
+
+let lastProc = procTicks();
+let lastCpu = cpuTimes();
+let lastNet = netBytes();
+let lastStatsAt = Date.now();
+
+function sampleStats() {
+  const now = Date.now();
+  const secs = Math.max(0.5, (now - lastStatsAt) / 1000);
+  lastStatsAt = now;
+
+  let cpu = null;
+  let cpuScope = null;
+  const c = cpuTimes();
+  if (c && lastCpu && c.total > lastCpu.total) {
+    cpu = Math.min(100, Math.max(0, (1 - (c.idle - lastCpu.idle) / (c.total - lastCpu.total)) * 100));
+    cpuScope = 'device';
+  }
+  lastCpu = c;
+  const pt = procTicks();
+  if (cpu === null) {
+    cpu = procCpu(lastProc, pt, secs);
+    if (cpu !== null) cpuScope = 'processes';
+  }
+  lastProc = pt;
+
+  let rx = null;
+  let tx = null;
+  const n = netBytes();
+  if (n && lastNet) {
+    rx = Math.max(0, (n.rx - lastNet.rx) / secs);
+    tx = Math.max(0, (n.tx - lastNet.tx) / secs);
+  }
+  lastNet = n;
+
+  const m = memInfo();
+  const r1 = (v) => (v === null ? null : Math.round(v * 10) / 10);
+  return {
+    cpu: r1(cpu),
+    cpuScope,
+    mem: m.used,
+    memTotal: m.total,
+    rx: r1(rx),
+    tx: r1(tx),
+    cores: coreCount(),
+  };
+}
+
+async function statsLoop() {
+  let reported = false;
+  while (!quit) {
+    await sleep(STATS_MS);
+    if (quit) break;
+    try {
+      const stats = sampleStats();
+      if (!reported) {
+        reported = true;
+        const ok = (v) => (v === null ? 'tidak tersedia' : 'ok');
+        console.log(
+          `Grafik resource: CPU ${ok(stats.cpu)}${stats.cpuScope === 'processes' ? ' (hanya proses di perangkat ini)' : ''}, Memory ${ok(stats.mem)}, Network ${ok(stats.rx)}`
+        );
+      }
+      await api('/api/agent/log', { status, stats, ...hostInfo }, 8_000);
+    } catch (err) {
+      if (err instanceof AuthError) fatal(err.message);
+      // panel tidak terjangkau: lewati, coba lagi di putaran berikutnya
+    }
+  }
 }
 
 // ---------- jalankan proses ----------
@@ -455,4 +676,6 @@ console.log(`ghpanel agent v${VERSION}`);
 console.log(`Panel     : ${panel}`);
 console.log(`Folder bot: ${dir}`);
 console.log(`File env  : ${envFile}${fs.existsSync(envFile) ? '' : ' (belum ada)'}`);
+if (noStats) console.log('Grafik resource: dimatikan (--no-stats)');
 void pollLoop();
+if (!noStats) void statsLoop();

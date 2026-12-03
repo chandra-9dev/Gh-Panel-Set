@@ -4,6 +4,7 @@ import React, { useEffect } from 'react';
 import { PANEL_NAME } from '@/lib/brand';
 import { useThemeMode } from '@/lib/theme';
 import { showErrorToast, Toaster } from '@/lib/toast';
+import { buttonClass } from './ui';
 
 function GithubMark({ className = '' }: { className?: string }) {
   return (
@@ -31,52 +32,60 @@ export default function LoginForm({
   const safeNext = next.startsWith('/') && !next.startsWith('//') ? next : '/';
 
   return (
-    <div className="min-h-screen bg-white dark:bg-[#09090B] text-zinc-950 dark:text-zinc-100 flex flex-col justify-between px-4 py-8">
-      <header className="max-w-sm w-full mx-auto pt-4 flex items-center justify-between">
-        <span className="text-sm font-semibold tracking-tight">{PANEL_NAME}</span>
-        <span className="text-xs font-mono text-zinc-500">github · actions</span>
+    <div className="relative min-h-screen overflow-hidden bg-login-backdrop text-white flex flex-col justify-between px-4 py-8">
+      <div aria-hidden className="pointer-events-none absolute inset-0">
+        <div className="absolute -top-40 left-1/2 h-[520px] w-[520px] -translate-x-1/2 rounded-full bg-login-glow opacity-50 blur-[120px]" />
+        <div className="absolute -bottom-48 -right-24 h-[460px] w-[460px] rounded-full bg-login-glow-secondary opacity-40 blur-[120px]" />
+      </div>
+
+      <header className="relative max-w-sm w-full mx-auto pt-4 flex items-center justify-between app-shell-enter">
+        <span className="flex items-center gap-2 text-[15px] font-bold tracking-tight">
+          <span className="h-2.5 w-2.5 rounded-full bg-accent-brand" aria-hidden />
+          {PANEL_NAME}
+        </span>
+        <span className="text-xs font-mono text-white/45">github · actions</span>
       </header>
 
-      <main className="max-w-sm w-full mx-auto my-auto py-12">
-        <div className="mb-7">
-          <h1 className="text-xl font-semibold tracking-tight">Masuk ke panel</h1>
-          <p className="text-xs text-zinc-500 dark:text-zinc-400 mt-1">
-            Pakai akun GitHub kamu. Repo dan Actions di akun itu jadi server-mu.
+      <main className="page-transition relative max-w-sm w-full mx-auto my-auto py-12">
+        <div className="glass dark rounded-panel p-6 shadow-pop">
+          <div className="mb-6">
+            <h1 className="text-[22px] font-semibold tracking-tight text-text-primary">Masuk ke panel</h1>
+            <p className="text-[13px] text-text-secondary mt-1.5 leading-relaxed">
+              Pakai akun GitHub kamu. Repo dan Actions di akun itu jadi server-mu.
+            </p>
+          </div>
+
+          {!configured && (
+            <div className="mb-4 rounded-item bg-amber-500/10 px-3 py-2.5 text-xs leading-relaxed text-accent-warning">
+              Isi <span className="font-mono">GITHUB_CLIENT_ID</span>, <span className="font-mono">GITHUB_CLIENT_SECRET</span>{' '}
+              dan <span className="font-mono">SESSION_SECRET</span> (min 16 karakter) di environment, lalu jalankan ulang
+              panel.
+            </div>
+          )}
+
+          {error && (
+            <div className="mb-4 rounded-item bg-accent-primary/10 px-3 py-2.5 text-xs leading-relaxed text-accent-secondary">
+              {error}
+            </div>
+          )}
+
+          <a
+            href={configured ? `/api/auth/github?next=${encodeURIComponent(safeNext)}` : undefined}
+            aria-disabled={!configured}
+            className={buttonClass('primary', 'lg', `w-full ${configured ? '' : 'opacity-50 pointer-events-none'}`)}
+          >
+            <GithubMark className="w-4 h-4" />
+            Masuk dengan GitHub
+          </a>
+
+          <p className="mt-4 text-[11.5px] leading-relaxed text-text-tertiary">
+            Panel minta izin <span className="font-mono">repo</span> dan <span className="font-mono">workflow</span> untuk
+            membuat repo, menulis file, dan menjalankan workflow atas namamu. Token disimpan terenkripsi di server panel.
           </p>
         </div>
-
-        {!configured && (
-          <div className="mb-5 rounded-md border border-amber-500/30 bg-amber-500/10 px-3 py-2.5 text-xs leading-relaxed text-amber-600 dark:text-amber-400">
-            Isi <span className="font-mono">GITHUB_CLIENT_ID</span>, <span className="font-mono">GITHUB_CLIENT_SECRET</span>{' '}
-            dan <span className="font-mono">SESSION_SECRET</span> (min 16 karakter) di environment, lalu jalankan ulang
-            panel.
-          </div>
-        )}
-
-        {error && (
-          <div className="mb-5 rounded-md border border-red-500/30 bg-red-500/10 px-3 py-2.5 text-xs leading-relaxed text-red-500">
-            {error}
-          </div>
-        )}
-
-        <a
-          href={configured ? `/api/auth/github?next=${encodeURIComponent(safeNext)}` : undefined}
-          aria-disabled={!configured}
-          className={`w-full h-10 px-4 rounded-md bg-zinc-950 dark:bg-zinc-100 text-white dark:text-zinc-950 text-xs font-medium inline-flex items-center justify-center gap-2 transition-opacity ${
-            configured ? 'hover:opacity-90 cursor-pointer' : 'opacity-50 pointer-events-none'
-          }`}
-        >
-          <GithubMark className="w-4 h-4" />
-          Masuk dengan GitHub
-        </a>
-
-        <p className="mt-4 text-[11px] leading-relaxed text-zinc-500">
-          Panel minta izin <span className="font-mono">repo</span> dan <span className="font-mono">workflow</span> untuk
-          membuat repo, menulis file, dan menjalankan workflow atas namamu. Token disimpan terenkripsi di server panel.
-        </p>
       </main>
 
-      <footer className="max-w-sm w-full mx-auto pb-2 text-[11px] text-zinc-500 font-mono">Self-hosted Server</footer>
+      <footer className="relative max-w-sm w-full mx-auto pb-2 text-[11px] text-white/45 font-mono">Self-hosted Server</footer>
       <Toaster />
     </div>
   );

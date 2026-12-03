@@ -8,9 +8,9 @@ import { confirmDialog, showErrorToast, showSuccessToast } from '@/lib/toast';
 import type { AgentInfo, ServerView } from '@/lib/types';
 import { usePanel } from './panel-shell';
 
-const sectionClass = 'bg-zinc-50 dark:bg-zinc-900/55 border border-zinc-200 dark:border-zinc-800 rounded-lg';
+const sectionClass = 'bg-fill-subtle/55 border border-border-alpha-14 rounded-item';
 const btn =
-  'h-8 px-3 rounded border border-zinc-300 dark:border-zinc-700 text-xs font-medium inline-flex items-center gap-1.5 hover:bg-zinc-100 dark:hover:bg-zinc-800 cursor-pointer disabled:opacity-50';
+  'h-8 px-3 rounded-control border border-border-alpha-33 text-xs font-medium inline-flex items-center gap-1.5 hover:bg-fill-hover cursor-pointer disabled:opacity-50';
 
 interface Info {
   mode: 'actions' | 'agent';
@@ -31,16 +31,16 @@ function CodeBlock({ text, label, copyText }: { text: string; label: string; cop
   }
   return (
     <div className="space-y-1">
-      {label && <div className="text-[11px] font-medium text-zinc-600 dark:text-zinc-400">{label}</div>}
+      {label && <div className="text-[11px] font-medium text-text-secondary">{label}</div>}
       <div className="relative">
-        <pre className="rounded-md bg-[#09090B] border border-zinc-800 p-3 pr-10 text-[11px] leading-5 font-mono text-zinc-100 overflow-x-auto whitespace-pre">
+        <pre className="rounded-control bg-[#09090B] border border-zinc-800 p-3 pr-10 text-[11px] leading-5 font-mono text-zinc-100 overflow-x-auto whitespace-pre">
           {text}
         </pre>
         <button
           type="button"
           onClick={() => void copy()}
           aria-label="Salin"
-          className="absolute top-2 right-2 w-7 h-7 rounded flex items-center justify-center text-zinc-400 hover:text-zinc-100 hover:bg-zinc-800 cursor-pointer"
+          className="absolute top-2 right-2 w-7 h-7 rounded-control flex items-center justify-center text-zinc-400 hover:text-zinc-100 hover:bg-zinc-800 cursor-pointer"
         >
           {copied ? <Check className="w-3.5 h-3.5 text-emerald-500" /> : <Copy className="w-3.5 h-3.5" />}
         </button>
@@ -131,24 +131,24 @@ export default function ServerAgentCard({ server }: { server: ServerView }) {
 
   return (
     <section className={sectionClass}>
-      <div className="px-4 sm:px-5 min-h-12 py-2 flex flex-wrap items-center justify-between gap-2 border-b border-zinc-200 dark:border-zinc-800">
+      <div className="px-4 sm:px-5 min-h-12 py-2 flex flex-wrap items-center justify-between gap-2 border-b border-border-alpha-14">
         <div>
-          <h2 className="text-xs font-semibold uppercase tracking-wider text-zinc-700 dark:text-zinc-300">
+          <h2 className="text-xs font-semibold uppercase tracking-wider text-text-secondary">
             Agent Komputer Sendiri
           </h2>
-          <p className="text-[11px] text-zinc-500">
+          <p className="text-[11px] text-text-tertiary">
             Bot jalan di komputermu, panel tetap di hosting. Ada input stdin dan tanpa batas 6 jam.
           </p>
         </div>
         {isAgent && (
           <span
-            className={`inline-flex items-center gap-1.5 font-medium uppercase px-2 py-0.5 rounded text-[11px] border ${
+            className={`inline-flex items-center gap-1.5 font-medium uppercase px-2 py-0.5 rounded-control text-[11px] border ${
               a?.online
                 ? 'bg-emerald-500/10 text-emerald-400 border-emerald-500/25'
-                : 'bg-zinc-800/80 text-zinc-400 border-zinc-700/80'
+                : 'bg-fill text-text-secondary border-transparent'
             }`}
           >
-            <span className={`w-1.5 h-1.5 rounded-full ${a?.online ? 'bg-emerald-500' : 'bg-zinc-500'}`} />
+            <span className={`w-1.5 h-1.5 rounded-full ${a?.online ? 'bg-emerald-500' : 'bg-text-tertiary'}`} />
             {a?.online ? 'Online' : 'Offline'}
           </span>
         )}
@@ -158,12 +158,12 @@ export default function ServerAgentCard({ server }: { server: ServerView }) {
         {loadError ? (
           <p className="text-xs text-red-500">{loadError}</p>
         ) : info === null ? (
-          <p className="text-xs text-zinc-500">Memuat...</p>
+          <p className="text-xs text-text-tertiary">Memuat...</p>
         ) : !isAgent ? (
           <div className="space-y-3">
             <div className="flex items-center gap-2 text-xs">
-              <Laptop className="w-3.5 h-3.5 text-zinc-500" />
-              <span className="text-zinc-500">Server ini jalan di</span>
+              <Laptop className="w-3.5 h-3.5 text-text-tertiary" />
+              <span className="text-text-tertiary">Server ini jalan di</span>
               <span className="font-mono font-medium">GitHub Actions</span>
             </div>
             <button type="button" disabled={busy} onClick={() => void act('enable')} className={btn}>
@@ -172,20 +172,20 @@ export default function ServerAgentCard({ server }: { server: ServerView }) {
           </div>
         ) : (
           <>
-            <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-zinc-500">
+            <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-text-tertiary">
               <span>
-                Komputer: <span className="font-mono text-zinc-700 dark:text-zinc-300">{a?.host ?? '—'}</span>
+                Komputer: <span className="font-mono text-text-secondary">{a?.host ?? '—'}</span>
               </span>
               <span>
-                OS: <span className="font-mono text-zinc-700 dark:text-zinc-300">{a?.platform ?? '—'}</span>
+                OS: <span className="font-mono text-text-secondary">{a?.platform ?? '—'}</span>
               </span>
               <span>
-                Agent: <span className="font-mono text-zinc-700 dark:text-zinc-300">{a?.version ? `v${a.version}` : '—'}</span>
+                Agent: <span className="font-mono text-text-secondary">{a?.version ? `v${a.version}` : '—'}</span>
               </span>
               <span>Terakhir terlihat: {timeAgo(a?.lastSeenAt)}</span>
             </div>
 
-            <ol className="text-[11px] leading-relaxed text-zinc-500 list-decimal pl-4 space-y-1">
+            <ol className="text-[11px] leading-relaxed text-text-tertiary list-decimal pl-4 space-y-1">
               <li>
                 Pasang <b>Node.js 18+</b> dan <b>Git</b> di komputermu.
               </li>
@@ -195,7 +195,7 @@ export default function ServerAgentCard({ server }: { server: ServerView }) {
 
             <CodeBlock label="1. Unduh agent (sekali)" text={download} />
             {releaseUrl && (
-              <p className="text-[11px] text-zinc-500 -mt-2">
+              <p className="text-[11px] text-text-tertiary -mt-2">
                 Diunduh dari GitHub Release. Bisa juga manual:{' '}
                 <a href={releaseUrl} className="underline" target="_blank" rel="noreferrer">
                   agent.mjs
@@ -206,11 +206,11 @@ export default function ServerAgentCard({ server }: { server: ServerView }) {
 
             <div className="space-y-1">
               <div className="flex items-center justify-between">
-                <div className="text-[11px] font-medium text-zinc-600 dark:text-zinc-400">2. Jalankan agent</div>
+                <div className="text-[11px] font-medium text-text-secondary">2. Jalankan agent</div>
                 <button
                   type="button"
                   onClick={() => setReveal((v) => !v)}
-                  className="text-[11px] text-zinc-500 hover:text-zinc-900 dark:hover:text-zinc-100 inline-flex items-center gap-1 cursor-pointer"
+                  className="text-[11px] text-text-tertiary hover:text-text-primary inline-flex items-center gap-1 cursor-pointer"
                 >
                   {reveal ? <EyeOff className="w-3 h-3" /> : <Eye className="w-3 h-3" />}
                   {reveal ? 'Sembunyikan token' : 'Tampilkan token'}
@@ -224,15 +224,15 @@ export default function ServerAgentCard({ server }: { server: ServerView }) {
             </div>
 
             <div className="space-y-1">
-              <div className="text-[11px] font-medium text-zinc-600 dark:text-zinc-400">
+              <div className="text-[11px] font-medium text-text-secondary">
                 3. Rahasia bot (opsional) — buat file <span className="font-mono">agent.env</span> di folder yang sama
               </div>
-              <pre className="rounded-md bg-[#09090B] border border-zinc-800 p-3 text-[11px] leading-5 font-mono text-zinc-100 overflow-x-auto">
+              <pre className="rounded-control bg-[#09090B] border border-zinc-800 p-3 text-[11px] leading-5 font-mono text-zinc-100 overflow-x-auto">
                 {'TOKEN=token-bot-kamu\n# GH_TOKEN=token-github   (hanya kalau repo private)'}
               </pre>
             </div>
 
-            <ul className="text-[11px] leading-relaxed text-zinc-500 list-disc pl-4 space-y-1">
+            <ul className="text-[11px] leading-relaxed text-text-tertiary list-disc pl-4 space-y-1">
               <li>
                 Saat Start, agent ambil kode dari repo (<span className="font-mono">git clone/pull</span> ke folder{' '}
                 <span className="font-mono">./bot</span>), pasang paket, lalu jalankan Startup Command.

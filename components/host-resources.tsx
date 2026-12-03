@@ -6,10 +6,10 @@ import { formatDateTime } from '@/lib/format';
 import { Skeleton } from './skeletons';
 import { usePanel } from './panel-shell';
 
-const cardClass = 'bg-zinc-50 dark:bg-zinc-900/55 border border-zinc-200 dark:border-zinc-800 rounded-lg';
-const statLabel = 'text-[11px] font-medium text-zinc-500 dark:text-zinc-400 truncate';
+const cardClass = 'bg-fill-subtle/55 border border-border-alpha-14 rounded-item';
+const statLabel = 'text-[11px] font-medium text-text-tertiary truncate';
 const statValue =
-  'text-sm sm:text-[15px] font-mono font-semibold text-zinc-900 dark:text-zinc-100 tabular-nums mt-0.5 truncate';
+  'text-sm sm:text-[15px] font-mono font-semibold text-text-primary tabular-nums mt-0.5 truncate';
 
 const LIMITS: { label: string; value: string }[] = [
   { label: 'Durasi maksimal satu job', value: '6 jam. Template restart otomatis tiap 6 jam lewat cron.' },
@@ -33,16 +33,16 @@ export default function HostResourcesView() {
 
   return (
     <div className="space-y-5 max-w-5xl mx-auto pb-10">
-      <div className="flex items-end justify-between gap-3 pb-4 border-b border-zinc-200 dark:border-zinc-800">
+      <div className="flex items-end justify-between gap-3 pb-4 border-b border-border-alpha-14">
         <div>
-          <div className="text-xs font-mono text-zinc-500 uppercase">GitHub · Actions</div>
+          <div className="text-xs font-mono text-text-tertiary uppercase">GitHub · Actions</div>
           <h1 className="text-lg sm:text-xl font-bold tracking-tight mt-0.5">Resource GitHub</h1>
         </div>
         <button
           type="button"
           onClick={reload}
           disabled={refreshing}
-          className="h-8 px-3 rounded border border-zinc-300 dark:border-zinc-700 text-xs font-medium inline-flex items-center gap-1.5 hover:bg-zinc-100 dark:hover:bg-zinc-800 cursor-pointer disabled:opacity-50"
+          className="h-8 px-3 rounded-control border border-border-alpha-33 text-xs font-medium inline-flex items-center gap-1.5 hover:bg-fill-hover cursor-pointer disabled:opacity-50"
         >
           <RefreshCw className={`w-3.5 h-3.5 ${refreshing ? 'animate-spin' : ''}`} />
           <span>Muat Ulang</span>
@@ -58,7 +58,7 @@ export default function HostResourcesView() {
       ) : (
         <>
           {host.error && (
-            <div className="rounded-lg border border-red-500/30 bg-red-500/[0.06] px-4 py-3 text-xs text-red-500">
+            <div className="rounded-item border border-red-500/30 bg-red-500/[0.06] px-4 py-3 text-xs text-red-500">
               {host.error}
             </div>
           )}
@@ -79,14 +79,14 @@ export default function HostResourcesView() {
               <div className={statLabel}>Server</div>
               <div className={statValue}>
                 {running}{' '}
-                <span className="text-xs font-normal text-zinc-500 dark:text-zinc-400">/ {host.serverCount} aktif</span>
+                <span className="text-xs font-normal text-text-tertiary">/ {host.serverCount} aktif</span>
               </div>
             </div>
             <div className={`${cardClass} px-3.5 py-2.5 min-w-0`}>
               <div className={statLabel}>Rate Limit API</div>
               <div className={statValue}>
                 {host.rate ? host.rate.remaining.toLocaleString('id-ID') : '—'}{' '}
-                <span className="text-xs font-normal text-zinc-500 dark:text-zinc-400">
+                <span className="text-xs font-normal text-text-tertiary">
                   / {host.rate ? host.rate.limit.toLocaleString('id-ID') : '—'}
                 </span>
               </div>
@@ -98,13 +98,13 @@ export default function HostResourcesView() {
           </div>
 
           <div className={`${cardClass} p-3.5 sm:p-4`}>
-            <h3 className="text-xs font-semibold uppercase tracking-wider text-zinc-700 dark:text-zinc-300 mb-3">
+            <h3 className="text-xs font-semibold uppercase tracking-wider text-text-secondary mb-3">
               Token
             </h3>
             <dl className="grid grid-cols-1 sm:grid-cols-[180px_1fr] gap-y-2 gap-x-4 text-xs">
-              <dt className="text-zinc-500">API</dt>
+              <dt className="text-text-tertiary">API</dt>
               <dd className="font-mono truncate">{host.apiBase}</dd>
-              <dt className="text-zinc-500">Scope</dt>
+              <dt className="text-text-tertiary">Scope</dt>
               <dd className="font-mono break-words">
                 {host.scopes === null
                   ? 'fine-grained token (scope diatur per repo)'
@@ -118,18 +118,18 @@ export default function HostResourcesView() {
       )}
 
       <div className={`${cardClass} p-3.5 sm:p-4`}>
-        <h3 className="text-xs font-semibold uppercase tracking-wider text-zinc-700 dark:text-zinc-300 mb-3">
+        <h3 className="text-xs font-semibold uppercase tracking-wider text-text-secondary mb-3">
           Batas GitHub Actions
         </h3>
         <dl className="grid grid-cols-1 sm:grid-cols-[220px_1fr] gap-y-2.5 gap-x-4 text-xs">
           {LIMITS.map((item) => (
             <React.Fragment key={item.label}>
-              <dt className="text-zinc-500">{item.label}</dt>
+              <dt className="text-text-tertiary">{item.label}</dt>
               <dd>{item.value}</dd>
             </React.Fragment>
           ))}
         </dl>
-        <p className="text-[11px] leading-relaxed text-zinc-500 mt-4">
+        <p className="text-[11px] leading-relaxed text-text-tertiary mt-4">
           Menjalankan server 24/7 lewat Actions bisa melanggar ketentuan GitHub. Pakai secukupnya untuk bot kecil atau
           tes, dan baca ketentuan terbaru GitHub Actions.
         </p>

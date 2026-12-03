@@ -3,7 +3,7 @@ import type { NextRequest } from 'next/server';
 import { decryptToken, encryptToken } from './crypto';
 import { findServerById, type ServerRecord } from './db';
 import { HttpError } from './guards';
-import type { AgentInfo, ConsoleSnapshot, RunSummary, ServerStatus } from './types';
+import type { AgentInfo, AgentMetrics, ConsoleSnapshot, MetricSample, RunSummary, ServerStatus } from './types';
 
 // State agent hanya di memori panel. Panel restart = log kosong, agent tersambung lagi sendiri.
 
@@ -13,6 +13,7 @@ const MAX_QUEUE = 50;
 const CMD_TTL_MS = 60_000;
 const ONLINE_MS = 45_000;
 const AUTH_TTL_MS = 30_000;
+const MAX_SAMPLES = 40;
 
 export type AgentCmdType = 'start' | 'stop' | 'kill' | 'restart' | 'stdin';
 
@@ -49,6 +50,10 @@ interface State {
   runs: AgentRun[];
   runCounter: number;
   startedAt: number | null;
+  cores: number | null;
+  cpuScope: 'device' | 'processes' | null;
+  memTotal: number | null;
+  samples: MetricSample[];
 }
 
 const g = globalThis as unknown as {
@@ -76,6 +81,10 @@ function st(id: string): State {
       runs: [],
       runCounter: 0,
       startedAt: null,
+      cores: null,
+      cpuScope: null,
+      memTotal: null,
+      samples: [],
     };
     states.set(id, s);
   }
@@ -178,6 +187,32 @@ function short(v: unknown, max = 80): string | null {
   return typeof v === 'string' && v ? v.slice(0, max) : null;
 }
 
+function num(v: unknown, max: number): number | null {
+  return typeof v === 'number' && Number.isFinite(v) && v >= 0 ? Math.min(v, max) : null;
+}
+
+/** Contoh resource dari agent. Nilai dijepit supaya data aneh tidak merusak grafik. */
+function recordStats(s: State, raw: unknown, now: number): void {
+  if (!raw || typeof raw !== 'object') return;
+  const b = raw as Record<string, unknown>;
+  s.cores = num(b.cores, 4096) ?? s.cores;
+  s.memTotal = num(b.memTotal, 1e15) ?? s.memTotal;
+  if (b.cpuScope === 'device' || b.cpuScope === 'processes') s.cpuScope = b.cpuScope;
+  s.samples.push({
+    t: now,
+    cpu: num(b.cpu, 100),
+    mem: num(b.mem, 1e15),
+    rx: num(b.rx, 1e12),
+    tx: num(b.tx, 1e12),
+  });
+  if (s.samples.length > MAX_SAMPLES) s.samples.splice(0, s.samples.length - MAX_SAMPLES);
+}
+
+function agentMetrics(s: State): AgentMetrics | undefined {
+  if (!isOnline(s) || s.samples.length === 0) return undefined;
+  return { cores: s.cores, cpuScope: s.cpuScope, memTotal: s.memTotal, samples: s.samples.slice() };
+}
+
 /** Laporan dari agent (poll atau log). */
 export function reportAgent(id: string, body: Record<string, unknown>): void {
   const s = st(id);
@@ -186,6 +221,8 @@ export function reportAgent(id: string, body: Record<string, unknown>): void {
   s.host = short(body.host) ?? s.host;
   s.platform = short(body.platform) ?? s.platform;
   s.version = short(body.version, 20) ?? s.version;
+
+  recordStats(s, body.stats, now);
 
   const run = body.run as { phase?: unknown; code?: unknown; stopped?: unknown } | undefined;
   if (run && run.phase === 'start') {
@@ -252,7 +289,7 @@ export function readAgentConsole(rec: ServerRecord, after: number | null, gen: n
     : status === 'starting'
     ? 'Agent menyiapkan server...'
     : 'Server offline. Klik Start.';
-  return { status, run: null, lines, note, cursor, gen: s.gen, reset, agentOnline: online };
+  return { status, run: null, lines, note, cursor, gen: s.gen, reset, agentOnline: online, metrics: agentMetrics(s) };
 }
 
 // ---------- antrean perintah ----------

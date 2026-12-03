@@ -42,13 +42,13 @@ export default function ServerWorkspaceView({ serverId, activeTab }: Props) {
   if (!server) {
     if (loadingData || lookup?.id !== serverId) return <ServerWorkspaceSkeleton />;
     return (
-      <div className="py-16 px-4 rounded-lg border border-zinc-200 dark:border-zinc-800 text-center space-y-3 bg-zinc-50/40 dark:bg-zinc-900/20 max-w-xl mx-auto mt-8">
-        <div className="text-sm font-semibold text-zinc-900 dark:text-zinc-100">Server tidak ditemukan</div>
-        <p className="text-xs text-zinc-500">Server mungkin sudah dihapus dari panel.</p>
+      <div className="py-16 px-4 rounded-item border border-border-alpha-14 text-center space-y-3 bg-fill-subtle max-w-xl mx-auto mt-8">
+        <div className="text-sm font-semibold text-text-primary">Server tidak ditemukan</div>
+        <p className="text-xs text-text-tertiary">Server mungkin sudah dihapus dari panel.</p>
         <div className="pt-2">
           <Link
             href="/"
-            className="h-8 px-4 rounded bg-zinc-900 dark:bg-zinc-100 text-white dark:text-zinc-900 text-xs font-medium inline-flex items-center gap-1.5"
+            className="h-8 px-4 rounded-control bg-btn-primary-bg text-btn-primary-text text-xs font-medium inline-flex items-center gap-1.5"
           >
             <ArrowLeft className="w-3.5 h-3.5" />
             <span>Kembali ke Daftar Server</span>
@@ -67,14 +67,14 @@ export default function ServerWorkspaceView({ serverId, activeTab }: Props) {
 
   return (
     <div className="space-y-5 sm:space-y-6">
-      <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-3 pb-4 border-b border-zinc-200 dark:border-zinc-800">
+      <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-3 pb-4 border-b border-border-alpha-14">
         <div className="min-w-0">
-          <div className="flex items-center gap-2 text-xs font-mono text-zinc-500">
+          <div className="flex items-center gap-2 text-xs font-mono text-text-tertiary">
             <span className="uppercase">{runtimeLabel(server.runtime, server.language)}</span>
             <span>·</span>
             <span className="truncate">{server.repo}</span>
           </div>
-          <h1 className="text-lg sm:text-xl font-bold tracking-tight mt-0.5 text-zinc-900 dark:text-zinc-100 truncate">
+          <h1 className="text-lg sm:text-xl font-bold tracking-tight mt-0.5 text-text-primary truncate">
             {server.name}
           </h1>
         </div>
@@ -84,10 +84,10 @@ export default function ServerWorkspaceView({ serverId, activeTab }: Props) {
             <Link
               key={tab.id}
               href={tab.href}
-              className={`h-7 px-3 rounded text-xs font-medium whitespace-nowrap shrink-0 inline-flex items-center ${
+              className={`h-7 px-3 rounded-control text-xs font-medium whitespace-nowrap shrink-0 inline-flex items-center ${
                 activeTab === tab.id
-                  ? 'bg-zinc-900 dark:bg-zinc-100 text-white dark:text-zinc-900'
-                  : 'text-zinc-600 dark:text-zinc-400 hover:bg-zinc-100 dark:hover:bg-zinc-800'
+                  ? 'bg-btn-primary-bg text-btn-primary-text'
+                  : 'text-text-secondary hover:bg-fill-hover'
               }`}
             >
               {tab.label}
