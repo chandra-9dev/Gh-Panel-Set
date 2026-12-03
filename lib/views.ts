@@ -9,6 +9,7 @@ function runtimeFromLanguage(language: string | null): Runtime {
   const l = language.toLowerCase();
   if (l === 'python') return 'python';
   if (l === 'javascript' || l === 'typescript') return 'nodejs';
+  if (l === 'rust') return 'rust';
   return 'other';
 }
 

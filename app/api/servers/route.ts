@@ -82,8 +82,9 @@ export async function POST(req: NextRequest) {
     const agent = body.runOn === 'agent';
 
     if (body.mode === 'create') {
-      const runtimeValue = body.runtime === 'nodejs' ? 'nodejs' : body.runtime === 'python' ? 'python' : null;
-      if (!runtimeValue) throw new HttpError(400, 'Pilih runtime Python atau Node.js.');
+      const runtimeValue =
+        body.runtime === 'nodejs' || body.runtime === 'python' || body.runtime === 'rust' ? body.runtime : null;
+      if (!runtimeValue) throw new HttpError(400, 'Pilih runtime Python, Node.js, atau Rust.');
       const repoName =
         typeof body.repoName === 'string' && body.repoName.trim() ? body.repoName.trim() : slugify(name);
       if (!REPO_NAME_RE.test(repoName)) throw new HttpError(400, 'Nama repo tidak valid.');

@@ -41,7 +41,9 @@ export default function ServerRunnerCard({ server }: { server: ServerView }) {
   const base = `/api/servers/${encodeURIComponent(server.id)}/runner`;
   const [info, setInfo] = useState<Info | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
-  const [runtime, setRuntime] = useState<'python' | 'nodejs'>(server.runtime === 'nodejs' ? 'nodejs' : 'python');
+  const [runtime, setRuntime] = useState<'python' | 'nodejs' | 'rust'>(
+    server.runtime === 'nodejs' ? 'nodejs' : server.runtime === 'rust' ? 'rust' : 'python'
+  );
   const [busy, setBusy] = useState(false);
   const [token, setToken] = useState<TokenResult | null>(null);
   const [os, setOs] = useState<Os>('windows');
@@ -157,12 +159,13 @@ export default function ServerRunnerCard({ server }: { server: ServerView }) {
             <div className="flex flex-wrap items-center gap-2">
               <select
                 value={runtime}
-                onChange={(e) => setRuntime(e.target.value as 'python' | 'nodejs')}
+                onChange={(e) => setRuntime(e.target.value as 'python' | 'nodejs' | 'rust')}
                 aria-label="Bahasa bot"
                 className="h-8 px-2 rounded-control border border-border-alpha-33 bg-transparent text-xs"
               >
                 <option value="python">Bot Python</option>
                 <option value="nodejs">Bot Node.js</option>
+                <option value="rust">Bot Rust</option>
               </select>
               <button type="button" disabled={busy || info.target === 'local'} onClick={() => void switchTarget('local')} className={btn}>
                 Pakai komputer sendiri
@@ -214,7 +217,7 @@ export default function ServerRunnerCard({ server }: { server: ServerView }) {
 
             <ul className="text-[11px] leading-relaxed text-text-tertiary list-disc pl-4 space-y-1">
               <li>Komputer harus menyala dan perintah <span className="font-mono">run</span> tetap jalan. Komputer mati = bot berhenti.</li>
-              <li>Windows butuh Git for Windows (workflow memakai bash). Python/Node dipasang otomatis oleh workflow.</li>
+              <li>Windows butuh Git for Windows (workflow memakai bash). Python/Node/Rust dipasang otomatis oleh workflow.</li>
               <li>Pakai repo <b>private</b>. Runner di repo public bisa menjalankan kode dari fork orang lain.</li>
               <li>Agar runner jalan terus: pasang sebagai service (Linux <span className="font-mono">sudo ./svc.sh install &amp;&amp; sudo ./svc.sh start</span>).</li>
             </ul>

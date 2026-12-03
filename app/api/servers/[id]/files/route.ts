@@ -9,6 +9,7 @@ import type { FileContent, FileEntry } from '@/lib/types';
 import { cleanRepoPath } from '@/lib/validate';
 import { cleanItems, isLocal, localDelete, localGet, localPost, localPut } from '@/lib/local-files';
 import { makeTarGz } from '@/lib/tar';
+import { fsCall } from '@/lib/agents';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -33,11 +34,87 @@ function message(input: unknown, fallback: string): string {
   return fallback;
 }
 
+/** Kumpulkan semua file (rekursif) dari daftar path di repo GitHub. */
+async function gatherRepoFiles(rec: ServerRecord, roots: string[]) {
+  const picked: { path: string; sha: string; size: number }[] = [];
+  let bytes = 0;
+  const walk = async (p: string) => {
+    const r = await listContents(rec.repo, p, rec.ref);
+    const list = r.kind === 'file' ? [{ type: 'file', path: r.file.path, sha: r.file.sha, size: r.file.size }] : r.entries;
+    for (const e of list) {
+      if (e.type === 'dir') {
+        await walk(e.path);
+      } else {
+        bytes += e.size;
+        if (picked.length >= 300) throw new HttpError(413, 'Terlalu banyak file (maks 300). Pakai mode lokal untuk yang besar.');
+        if (bytes > MAX_ZIP_BYTES) throw new HttpError(413, 'Isi terlalu besar (maks 25 MB).');
+        picked.push({ path: e.path, sha: e.sha, size: e.size });
+      }
+    }
+  };
+  for (const p of roots) await walk(p);
+  return picked;
+}
+
+function attachment(data: Uint8Array, name: string, type: string): Response {
+  const safe = name.replace(/[^\w.\-]+/g, '_') || 'download';
+  return new Response(Buffer.from(data), {
+    headers: {
+      'Content-Type': type,
+      'Content-Length': String(data.length),
+      'Content-Disposition': `attachment; filename="${safe}"; filename*=UTF-8''${encodeURIComponent(name)}`,
+      'Cache-Control': 'no-store',
+    },
+  });
+}
+
+async function downloadResponse(rec: ServerRecord, path: string): Promise<Response> {
+  const name = path.split('/').pop() ?? 'download';
+
+  if (isLocal(rec)) {
+    const info = await localGet(rec, path);
+    if (info.kind === 'file') {
+      const got = await fsCall<{ size: number; base64: string | null }>(rec.id, 'read', { path, maxBytes: MAX_ZIP_BYTES }, 60_000);
+      if (!got.base64) throw new HttpError(413, 'File terlalu besar untuk di-download (maks 25 MB).');
+      return attachment(Buffer.from(got.base64, 'base64'), name, 'application/octet-stream');
+    }
+    // folder: kompres sementara di agent, ambil, lalu hapus
+    const tmp = `.dl-${Date.now()}.tar.gz`;
+    try {
+      await fsCall(rec.id, 'compress', { paths: [path], out: tmp }, 240_000);
+      const got = await fsCall<{ size: number; base64: string | null }>(rec.id, 'read', { path: tmp, maxBytes: MAX_ZIP_BYTES }, 60_000);
+      if (!got.base64) throw new HttpError(413, 'Arsip terlalu besar (maks 25 MB).');
+      return attachment(Buffer.from(got.base64, 'base64'), `${name}.tar.gz`, 'application/gzip');
+    } finally {
+      await fsCall(rec.id, 'delete', { paths: [tmp] }, 60_000).catch(() => undefined);
+    }
+  }
+
+  const listed = await listContents(rec.repo, path, rec.ref);
+  if (listed.kind === 'file') {
+    if (listed.file.size > MAX_ZIP_BYTES) throw new HttpError(413, 'File terlalu besar untuk di-download (maks 25 MB).');
+    const data = await getBlob(rec.repo, listed.file.sha);
+    return attachment(new Uint8Array(data), name, 'application/octet-stream');
+  }
+  const picked = await gatherRepoFiles(rec, [path]);
+  if (picked.length === 0) throw new HttpError(400, 'Folder kosong.');
+  const prefix = path.includes('/') ? path.slice(0, path.lastIndexOf('/') + 1) : '';
+  const files: { path: string; data: Uint8Array }[] = [];
+  for (const f of picked) {
+    files.push({ path: f.path.slice(prefix.length), data: new Uint8Array(await getBlob(rec.repo, f.sha)) });
+  }
+  return attachment(makeTarGz(files), `${name}.tar.gz`, 'application/gzip');
+}
+
 export async function GET(req: NextRequest, ctx: Ctx) {
   return handle(req, async () => {
     const { id } = await ctx.params;
     const rec = await requireServer(id);
     const path = safePath(req.nextUrl.searchParams.get('path') ?? '', { allowRoot: true });
+    if (req.nextUrl.searchParams.get('download') === '1') {
+      if (!path) throw new HttpError(400, 'Path wajib diisi.');
+      return downloadResponse(rec, path);
+    }
     if (isLocal(rec)) return localGet(rec, path);
     const result = await listContents(rec.repo, path, rec.ref);
 
@@ -105,23 +182,7 @@ export async function POST(req: NextRequest, ctx: Ctx) {
         if (!(err instanceof GitHubError && err.status === 404)) throw err;
       }
       const outDir = path.includes('/') ? path.slice(0, path.lastIndexOf('/')) : '';
-      const picked: { path: string; sha: string; size: number }[] = [];
-      let bytes = 0;
-      const walk = async (p: string) => {
-        const r = await listContents(rec.repo, p, rec.ref);
-        const list = r.kind === 'file' ? [{ type: 'file', path: r.file.path, sha: r.file.sha, size: r.file.size }] : r.entries;
-        for (const e of list) {
-          if (e.type === 'dir') {
-            await walk(e.path);
-          } else {
-            bytes += e.size;
-            if (picked.length >= 300) throw new HttpError(413, 'Terlalu banyak file (maks 300). Pakai mode lokal untuk yang besar.');
-            if (bytes > MAX_ZIP_BYTES) throw new HttpError(413, 'Isi terlalu besar (maks 25 MB).');
-            picked.push({ path: e.path, sha: e.sha, size: e.size });
-          }
-        }
-      };
-      for (const p of roots) await walk(p);
+      const picked = await gatherRepoFiles(rec, roots);
       if (picked.length === 0) throw new HttpError(400, 'Tidak ada file untuk dikompres.');
       const files: { path: string; data: Uint8Array }[] = [];
       for (const f of picked) {

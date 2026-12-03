@@ -1,5 +1,5 @@
 export type ServerStatus = 'running' | 'starting' | 'offline' | 'error';
-export type Runtime = 'python' | 'nodejs' | 'other';
+export type Runtime = 'python' | 'nodejs' | 'rust' | 'other';
 export type PowerAction = 'start' | 'restart' | 'stop' | 'kill';
 export type ServerMode = 'actions' | 'agent';
 

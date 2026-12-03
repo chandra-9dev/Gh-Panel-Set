@@ -3,6 +3,7 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
   ArrowLeft,
+  Download,
   ExternalLink,
   Archive,
   FileArchive,
@@ -57,6 +58,7 @@ function RowMenu({
   onOpen,
   onExtract,
   onCompress,
+  onDownload,
   onDelete,
 }: {
   entry: FileEntry;
@@ -64,6 +66,7 @@ function RowMenu({
   onOpen: () => void;
   onExtract: () => void;
   onCompress: () => void;
+  onDownload: () => void;
   onDelete: () => void;
 }) {
   const [open, setOpen] = useState(false);
@@ -127,6 +130,17 @@ function RowMenu({
           >
             <Archive className="w-3.5 h-3.5" />
             <span>Compress .tar.gz</span>
+          </button>
+          <button
+            type="button"
+            className={itemClass}
+            onClick={() => {
+              setOpen(false);
+              onDownload();
+            }}
+          >
+            <Download className="w-3.5 h-3.5" />
+            <span>{entry.type === 'dir' ? 'Download .tar.gz' : 'Download'}</span>
           </button>
           {entry.url && (
             <a href={entry.url} target="_blank" rel="noreferrer" className={itemClass} onClick={() => setOpen(false)}>
@@ -453,6 +467,41 @@ export default function ServerFilesTab({ server }: { server: ServerView }) {
       await loadDir(path);
     } catch (err) {
       showErrorToast('Gagal compress', errorMessage(err));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function downloadEntry(entry: FileEntry) {
+    setBusy(true);
+    setBusyText(entry.type === 'dir' ? 'Menyiapkan arsip...' : 'Mengunduh...');
+    try {
+      const res = await fetch(`${base}/files?path=${encodeURIComponent(entry.path)}&download=1`, {
+        credentials: 'same-origin',
+      });
+      if (!res.ok) {
+        let msg = `Gagal (${res.status}).`;
+        try {
+          const j = (await res.json()) as { error?: string };
+          if (j.error) msg = j.error;
+        } catch {
+          // body bukan JSON
+        }
+        throw new Error(msg);
+      }
+      const blob = await res.blob();
+      const fallback = entry.type === 'dir' ? `${entry.name}.tar.gz` : entry.name;
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = fallback;
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      setTimeout(() => URL.revokeObjectURL(url), 10_000);
+      showSuccessToast('Download dimulai', `${fallback} (${formatBytes(blob.size)})`);
+    } catch (err) {
+      showErrorToast('Gagal download', errorMessage(err));
     } finally {
       setBusy(false);
     }
@@ -812,6 +861,7 @@ export default function ServerFilesTab({ server }: { server: ServerView }) {
                   onOpen={() => void openEntry(entry)}
                   onExtract={() => void extractZip(entry.path)}
                   onCompress={() => void compressEntries([entry])}
+                  onDownload={() => void downloadEntry(entry)}
                   onDelete={() => void deleteEntries([entry])}
                 />
               </div>

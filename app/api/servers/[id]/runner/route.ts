@@ -98,7 +98,7 @@ export async function POST(req: NextRequest, ctx: Ctx) {
       const target = body.target as RunTarget;
       const rt = body.runtime as TemplateRuntime;
       if (target !== 'github' && target !== 'local') throw new HttpError(400, 'Target tidak dikenal.');
-      if (rt !== 'python' && rt !== 'nodejs') throw new HttpError(400, 'Runtime harus python atau nodejs.');
+      if (rt !== 'python' && rt !== 'nodejs' && rt !== 'rust') throw new HttpError(400, 'Runtime harus python, nodejs, atau rust.');
       const path = `.github/workflows/${rec.workflow}`;
       let sha: string | undefined;
       try {

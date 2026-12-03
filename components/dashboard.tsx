@@ -30,7 +30,7 @@ function statusTone(status: ServerStatus): BadgeTone {
 export default function ServersDashboardView() {
   const { servers, loadingData, openCreateModal } = usePanel();
   const [searchQuery, setSearchQuery] = useState('');
-  const [runtimeFilter, setRuntimeFilter] = useState<'all' | 'nodejs' | 'python'>('all');
+  const [runtimeFilter, setRuntimeFilter] = useState<'all' | 'nodejs' | 'python' | 'rust'>('all');
 
   const filteredServers = useMemo(() => {
     return servers.filter((srv) => {
@@ -66,28 +66,44 @@ export default function ServersDashboardView() {
             { value: 'all', label: 'Semua Runtime' },
             { value: 'nodejs', label: 'Node.js' },
             { value: 'python', label: 'Python' },
+            { value: 'rust', label: 'Rust' },
           ]}
         />
       </div>
 
       {filteredServers.length === 0 ? (
-        <Panel variant="card" className="py-16 px-4 text-center space-y-3 page-transition">
-          <div className="text-[15px] font-semibold text-text-primary">
-            {servers.length === 0 ? 'Belum ada server yang dibuat' : 'Tidak ada server yang cocok'}
-          </div>
-          <p className="text-[13px] text-text-secondary max-w-sm mx-auto">
-            Buat server baru atau hubungkan repo GitHub yang sudah punya workflow untuk menjalankan bot lewat GitHub
-            Actions.
-          </p>
-          {servers.length === 0 && (
-            <div className="pt-2">
-              <Button onClick={openCreateModal}>
-                <Plus className="w-3.5 h-3.5" />
-                <span>Buat Server</span>
-              </Button>
-            </div>
-          )}
-        </Panel>
+        servers.length === 0 ? (
+          <section aria-label="Server kamu" className="space-y-3 page-transition">
+            <h2 className="text-[13px] font-semibold text-text-primary">Server kamu</h2>
+            <Panel variant="card" className="py-16 px-4 flex flex-col items-center text-center">
+              <div className="w-10 h-10 rounded-item border border-border-alpha-33 flex items-center justify-center text-text-secondary">
+                <Plus className="w-4 h-4" />
+              </div>
+              <div className="mt-4 text-[13px] font-semibold text-text-primary">Belum ada server</div>
+              <p className="mt-1 text-[13px] text-text-secondary">Deploy server gratis dalam hitungan menit.</p>
+              <div className="mt-4 flex flex-wrap justify-center gap-1.5 max-w-md">
+                {['Node.js', 'Python', 'Rust'].map((lang) => (
+                  <span
+                    key={lang}
+                    className="h-6 px-2.5 rounded-full border border-border-alpha-14 bg-fill-subtle text-[10px] font-semibold text-text-secondary inline-flex items-center"
+                  >
+                    {lang}
+                  </span>
+                ))}
+              </div>
+              <div className="mt-6">
+                <Button onClick={openCreateModal}>
+                  <span>Buat server pertamamu</span>
+                </Button>
+              </div>
+            </Panel>
+          </section>
+        ) : (
+          <Panel variant="card" className="py-16 px-4 text-center space-y-3 page-transition">
+            <div className="text-[15px] font-semibold text-text-primary">Tidak ada server yang cocok</div>
+            <p className="text-[13px] text-text-secondary max-w-sm mx-auto">Coba ubah kata kunci atau filter runtime.</p>
+          </Panel>
+        )
       ) : (
         <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
           {filteredServers.map((srv, i) => (

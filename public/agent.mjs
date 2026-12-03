@@ -18,7 +18,7 @@ import os from 'node:os';
 import path from 'node:path';
 import zlib from 'node:zlib';
 
-const VERSION = '1.3.0';
+const VERSION = '1.3.1';
 const isWin = process.platform === 'win32';
 
 // ---------- argumen ----------
@@ -559,6 +559,7 @@ function detectCommand() {
   }
   for (const f of ['index.js', 'main.js', 'bot.js', 'app.js']) if (fs.existsSync(path.join(dir, f))) return `node ${f}`;
   for (const f of ['main.py', 'bot.py', 'app.py', 'index.py', 'run.py']) if (fs.existsSync(path.join(dir, f))) return `python ${f}`;
+  if (fs.existsSync(path.join(dir, 'Cargo.toml'))) return 'cargo run --release';
   return null;
 }
 
@@ -592,8 +593,9 @@ function launch(cmd) {
       if (!me.stopping) {
         const command = fixPython(cmd.startCmd || detectCommand() || '');
         if (!command) {
-          throw new Error('File bot tidak ketemu (index.js, main.js, bot.js, app.js, main.py, bot.py, ...). Upload file bot atau isi Startup Command.');
+          throw new Error('File bot tidak ketemu (index.js, main.js, bot.js, app.js, main.py, bot.py, Cargo.toml, ...). Upload file bot atau isi Startup Command.');
         }
+        if (/^cargo(\s|$)/.test(command) && !hasCmd('cargo')) throw new Error('Rust belum terpasang: https://rustup.rs');
         note(`Menjalankan: ${command}`);
         setStatus('running');
         code = await runLogged(command, [], { cwd: dir, env: botEnv(), shell: true, stdin: true });

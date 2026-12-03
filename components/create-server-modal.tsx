@@ -14,6 +14,13 @@ interface Props {
 }
 
 type Mode = 'create' | 'link';
+type Runtime = 'nodejs' | 'python' | 'rust';
+
+const RUNTIMES: { id: Runtime; name: string; desc: string; mark: string; color: string }[] = [
+  { id: 'nodejs', name: 'Node.js', desc: 'Bot Discord, API', mark: 'JS', color: '#5fa04e' },
+  { id: 'python', name: 'Python', desc: 'Bot dan skrip', mark: 'Py', color: '#4b8bbe' },
+  { id: 'rust', name: 'Rust', desc: 'Binary terkompilasi', mark: 'Rs', color: '#ce422b' },
+];
 type RunOn = 'actions' | 'agent';
 
 const inputClass =
@@ -47,7 +54,7 @@ export default function CreateServerModal({ open, onClose, onCreated }: Props) {
   const [runOn, setRunOn] = useState<RunOn>('actions');
   const [name, setName] = useState('');
   const [repoName, setRepoName] = useState('');
-  const [runtime, setRuntime] = useState<'python' | 'nodejs'>('python');
+  const [runtime, setRuntime] = useState<Runtime>('python');
   const [visibility, setVisibility] = useState<'private' | 'public'>('private');
   const [repo, setRepo] = useState('');
   const [workflow, setWorkflow] = useState('vps.yml');
@@ -92,7 +99,7 @@ export default function CreateServerModal({ open, onClose, onCreated }: Props) {
   }
 
   return (
-    <Dialog open={open} onOpenChange={(o) => !o && !loading && onClose()} maxWidth={448} zIndex={60} labelledBy="create-server-title" className="overflow-y-auto">
+    <Dialog open={open} onOpenChange={(o) => !o && !loading && onClose()} maxWidth={560} zIndex={60} labelledBy="create-server-title" className="overflow-y-auto">
         <div className="flex items-center justify-between px-5 h-12 border-b border-border-alpha-14">
           <h2 id="create-server-title" className="text-[15px] font-semibold tracking-tight">Buat Server</h2>
           <button
@@ -153,17 +160,41 @@ export default function CreateServerModal({ open, onClose, onCreated }: Props) {
 
           {mode === 'create' ? (
             <>
-              <div className="space-y-1.5">
-                <span className={labelClass}>Runtime</span>
-                <Segmented
-                  label="Runtime"
-                  value={runtime}
-                  onChange={setRuntime}
-                  options={[
-                    { id: 'python', label: 'Python' },
-                    { id: 'nodejs', label: 'Node.js' },
-                  ]}
-                />
+              <div className="space-y-2">
+                <span className="block text-[10px] font-semibold tracking-widest text-text-tertiary">RUNTIME</span>
+                <p className="text-[11px] leading-relaxed text-text-tertiary">
+                  Pilih bahasa yang dipakai kodemu. Bisa diganti nanti di pengaturan server.
+                </p>
+                <div role="radiogroup" aria-label="Runtime" className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+                  {RUNTIMES.map((r) => {
+                    const active = runtime === r.id;
+                    return (
+                      <button
+                        key={r.id}
+                        type="button"
+                        role="radio"
+                        aria-checked={active}
+                        onClick={() => setRuntime(r.id)}
+                        className={`flex items-center gap-2.5 p-3 rounded-item border text-left transition-colors cursor-pointer ${
+                          active
+                            ? 'border-accent-primary bg-fill-hover'
+                            : 'border-border-alpha-14 bg-fill-subtle hover:bg-fill'
+                        }`}
+                      >
+                        <span
+                          className="w-8 h-8 rounded-control shrink-0 flex items-center justify-center text-[11px] font-bold"
+                          style={{ color: r.color, background: `${r.color}22` }}
+                        >
+                          {r.mark}
+                        </span>
+                        <span className="min-w-0">
+                          <span className="block text-[12px] font-semibold text-text-primary truncate">{r.name}</span>
+                          <span className="block text-[10px] text-text-tertiary leading-tight">{r.desc}</span>
+                        </span>
+                      </button>
+                    );
+                  })}
+                </div>
               </div>
               <div className="space-y-1.5">
                 <label htmlFor="srv-repo-name" className={labelClass}>

@@ -45,8 +45,9 @@ export function formatDateTime(iso: string | null | undefined): string {
   return d.toLocaleString('id-ID', { hour12: false });
 }
 
-export function runtimeLabel(runtime: 'python' | 'nodejs' | 'other', language: string | null): string {
+export function runtimeLabel(runtime: 'python' | 'nodejs' | 'rust' | 'other', language: string | null): string {
   if (runtime === 'python') return 'Python';
   if (runtime === 'nodejs') return 'Node.js';
+  if (runtime === 'rust') return 'Rust';
   return language || 'Repo';
 }

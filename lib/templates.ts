@@ -1,4 +1,4 @@
-export type TemplateRuntime = 'python' | 'nodejs';
+export type TemplateRuntime = 'python' | 'nodejs' | 'rust';
 
 export interface TemplateFile {
   path: string;
@@ -72,6 +72,12 @@ const DETECT_NODE = `          if [ -z "$cmd" ]; then
             fi
           fi`;
 
+const DETECT_RUST = `          if [ -z "$cmd" ]; then
+            if [ -f Cargo.toml ]; then
+              cmd="cargo run --release"
+            fi
+          fi`;
+
 const RUN_STEP_PY = runStep(
   DETECT_PY,
   'File bot tidak ketemu (main.py, bot.py, app.py, index.py, run.py). Upload file bot atau isi Startup Command.',
@@ -82,6 +88,12 @@ const RUN_STEP_NODE = runStep(
   DETECT_NODE,
   'File bot tidak ketemu (index.js, main.js, bot.js, app.js, atau script start di package.json). Upload file bot atau isi Startup Command.',
   ''
+);
+
+const RUN_STEP_RUST = runStep(
+  DETECT_RUST,
+  'Cargo.toml tidak ketemu. Upload project Rust atau isi Startup Command.',
+  '          CARGO_TERM_COLOR: never\n'
 );
 
 const RESTART_STEP = `
@@ -224,7 +236,58 @@ client.login(process.env.TOKEN);
   { path: '.gitignore', content: 'node_modules/\n.env\n' },
 ];
 
+const RUST_FILES: TemplateFile[] = [
+  {
+    path: '.github/workflows/vps.yml',
+    content:
+      WORKFLOW_HEAD +
+      `      - uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            target
+          key: cargo-\${{ runner.os }}-\${{ hashFiles('**/Cargo.lock', '**/Cargo.toml') }}
+          restore-keys: cargo-\${{ runner.os }}-
+
+      - name: Pasang Rust stable
+        run: rustup toolchain install stable --profile minimal --no-self-update && rustup default stable
+
+` +
+      RUN_STEP_RUST +
+      RESTART_STEP,
+  },
+  {
+    path: 'src/main.rs',
+    content: `// Ganti isi file ini dengan bot kamu.
+// Contoh paling kecil: baca secret TOKEN lalu cetak tiap 30 detik.
+use std::{env, thread, time::Duration};
+
+fn main() {
+    let token = env::var("TOKEN").unwrap_or_default();
+    println!("Server Rust jalan. TOKEN {}", if token.is_empty() { "kosong" } else { "terisi" });
+    loop {
+        println!("masih hidup");
+        thread::sleep(Duration::from_secs(30));
+    }
+}
+`,
+  },
+  {
+    path: 'Cargo.toml',
+    content: `[package]
+name = "bot"
+version = "0.1.0"
+edition = "2021"
+
+[dependencies]
+`,
+  },
+  { path: '.gitignore', content: 'target/\n.env\n' },
+];
+
 export function templateFiles(runtime: TemplateRuntime): TemplateFile[] {
+  if (runtime === 'rust') return RUST_FILES;
   return runtime === 'python' ? PYTHON_FILES : NODE_FILES;
 }
 
