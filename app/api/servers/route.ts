@@ -3,6 +3,7 @@ import { newAgentToken } from '@/lib/agents';
 import { actor } from '@/lib/ctx';
 import { addServer, listServers, updateServer, type ServerRecord } from '@/lib/db';
 import { handle, HttpError, readJson } from '@/lib/guards';
+import { LOCAL_REPO_PREFIX } from '@/lib/local-files';
 import { createRepo, getRepo, getWorkflow, GitHubError, putFile } from '@/lib/github';
 import { templateFiles, type TemplateRuntime } from '@/lib/templates';
 import { buildServerView } from '@/lib/views';
@@ -80,6 +81,26 @@ export async function POST(req: NextRequest) {
 
     const existing = await listServers(actor().id);
     const agent = body.runOn === 'agent';
+
+    if (body.mode === 'local') {
+      if (!agent) throw new HttpError(400, 'Server lokal harus jalan di komputer sendiri.');
+      const runtimeValue =
+        body.runtime === 'nodejs' || body.runtime === 'python' || body.runtime === 'rust' ? body.runtime : undefined;
+      // Tanpa repo GitHub dan tanpa file awal: folder bot kosong.
+      const record = await saveServer(
+        {
+          ownerId: actor().id,
+          name,
+          repo: `${LOCAL_REPO_PREFIX}${slugify(name)}`,
+          workflow: 'vps.yml',
+          ref: 'main',
+          localFiles: true,
+          runtime: runtimeValue,
+        },
+        true
+      );
+      return { server: await buildServerView(record) };
+    }
 
     if (body.mode === 'create') {
       const runtimeValue =

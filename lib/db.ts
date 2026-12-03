@@ -18,6 +18,8 @@ export interface ServerRecord {
   agentTokenEnc?: string;
   /** Mode agent: file disimpan di komputer/HP (folder bot), bukan di GitHub. */
   localFiles?: boolean;
+  /** Server lokal tanpa repo GitHub: bahasa yang dipilih saat dibuat. */
+  runtime?: 'python' | 'nodejs' | 'rust';
   createdAt: string;
 }
 

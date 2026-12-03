@@ -117,7 +117,7 @@ export default function ServersDashboardView() {
                 <div className="flex items-start justify-between gap-2">
                   <div className="min-w-0">
                     <div className="text-[11px] font-mono text-text-tertiary uppercase truncate">
-                      {runtimeLabel(srv.runtime, srv.language)} · {srv.repo}
+                      {runtimeLabel(srv.runtime, srv.language)} · {srv.localOnly ? 'komputer sendiri' : srv.repo}
                     </div>
                     <h3 className="text-sm font-bold text-text-primary mt-0.5 truncate">
                       {srv.name}
@@ -129,7 +129,7 @@ export default function ServersDashboardView() {
                 </div>
 
                 <div className="p-2 rounded-control bg-fill font-mono text-[11px] text-text-secondary truncate">
-                  {srv.error ? srv.error : `.github/workflows/${srv.workflow} · ${srv.ref}`}
+                  {srv.error ? srv.error : srv.localOnly ? 'File lokal di komputermu' : `.github/workflows/${srv.workflow} · ${srv.ref}`}
                 </div>
               </div>
 

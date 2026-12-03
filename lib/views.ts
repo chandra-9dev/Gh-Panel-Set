@@ -1,5 +1,6 @@
 import { agentInfo, agentRuns, agentStatus, agentUptime, readAgentConsole } from './agents';
 import type { ServerRecord } from './db';
+import { isLocalOnly } from './local-files';
 import { getRepo, listWorkflowRuns, listRunJobs, getJobLogs, getLiveLog } from './github';
 import { deriveStatus, isActiveRun, JOB_LIMIT_SECONDS } from './status';
 import type { ConsoleSnapshot, Runtime, RunSummary, ServerView } from './types';
@@ -34,7 +35,12 @@ export async function buildServerView(rec: ServerRecord): Promise<ServerView> {
     mode: rec.mode === 'agent' ? 'agent' : 'actions',
     agent: null,
     localFiles: rec.mode === 'agent' && rec.localFiles === true,
+    localOnly: isLocalOnly(rec),
   };
+  if (base.localOnly) {
+    base.repoUrl = '';
+    if (rec.runtime) base.runtime = rec.runtime;
+  }
 
   if (rec.mode === 'agent') {
     const runs = agentRuns(rec);

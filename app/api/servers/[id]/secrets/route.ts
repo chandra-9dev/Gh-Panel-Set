@@ -4,6 +4,7 @@ import { actor } from '@/lib/ctx';
 import { updateServer } from '@/lib/db';
 import { deleteSecret, listSecrets, setSecret } from '@/lib/github';
 import { requireServer } from '@/lib/servers';
+import { isLocalOnly } from '@/lib/local-files';
 import { SECRET_RE } from '@/lib/validate';
 
 export const runtime = 'nodejs';
@@ -25,6 +26,7 @@ export async function GET(req: NextRequest, ctx: Ctx) {
   return handle(req, async () => {
     const { id } = await ctx.params;
     const rec = await requireServer(id);
+    if (isLocalOnly(rec)) return { secrets: [] };
     return { secrets: await listSecrets(rec.repo) };
   });
 }
@@ -33,6 +35,7 @@ export async function PUT(req: NextRequest, ctx: Ctx) {
   return handle(req, async () => {
     const { id } = await ctx.params;
     const rec = await requireServer(id);
+    if (isLocalOnly(rec)) throw new HttpError(409, 'Server lokal tidak punya secret GitHub. Pakai file agent.env di komputermu.');
     const body = await readJson<{ name?: unknown; value?: unknown }>(req);
     const name = secretName(body.name);
     if (typeof body.value !== 'string' || body.value.length === 0) {
@@ -49,6 +52,7 @@ export async function DELETE(req: NextRequest, ctx: Ctx) {
   return handle(req, async () => {
     const { id } = await ctx.params;
     const rec = await requireServer(id);
+    if (isLocalOnly(rec)) throw new HttpError(409, 'Server lokal tidak punya secret GitHub.');
     const body = await readJson<{ name?: unknown }>(req);
     const name = secretName(body.name);
     await deleteSecret(rec.repo, name);

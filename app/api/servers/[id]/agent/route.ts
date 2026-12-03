@@ -4,6 +4,7 @@ import { actor } from '@/lib/ctx';
 import { updateServer } from '@/lib/db';
 import { handle, HttpError, readJson } from '@/lib/guards';
 import { requireServer } from '@/lib/servers';
+import { isLocalOnly } from '@/lib/local-files';
 import { buildServerView } from '@/lib/views';
 
 export const runtime = 'nodejs';
@@ -21,6 +22,7 @@ export async function GET(req: NextRequest, ctx: Ctx) {
       agent: agentInfo(rec),
       token: rec.mode === 'agent' ? readAgentToken(rec) : null,
       localFiles: rec.mode === 'agent' && rec.localFiles === true,
+      localOnly: isLocalOnly(rec),
     };
   });
 }
@@ -47,6 +49,10 @@ export async function POST(req: NextRequest, ctx: Ctx) {
       if (!updated) throw new HttpError(404, 'Server tidak ditemukan.');
       forgetAgent(rec.id); // agent lama tidak bisa masuk lagi
       return { server: await buildServerView(updated), token: readAgentToken(updated) };
+    }
+
+    if ((action === 'disable' || action === 'files-github') && isLocalOnly(rec)) {
+      throw new HttpError(409, 'Server ini tidak punya repo GitHub. Buat server baru kalau mau pakai GitHub.');
     }
 
     if (action === 'disable') {

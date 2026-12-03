@@ -447,10 +447,14 @@ export default function ServerConsoleTab({ server }: { server: ServerView }) {
 
       <div className="space-y-3">
         <div className="grid grid-cols-2 md:grid-cols-4 gap-2.5 sm:gap-3">
-          <StatCard label="Repo" index={0}>
-            <a href={server.repoUrl} target="_blank" rel="noreferrer" className="hover:underline">
-              {server.repo}
-            </a>
+          <StatCard label={server.localOnly ? 'Sumber' : 'Repo'} index={0}>
+            {server.localOnly ? (
+              'Komputer sendiri'
+            ) : (
+              <a href={server.repoUrl} target="_blank" rel="noreferrer" className="hover:underline">
+                {server.repo}
+              </a>
+            )}
           </StatCard>
           <StatCard label="Uptime" index={1}>
             {formatDuration(uptime)}

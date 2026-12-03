@@ -47,6 +47,8 @@ export interface ServerView {
   agent: AgentInfo | null;
   /** Mode agent: file ada di komputer/HP sendiri, bukan di GitHub. */
   localFiles: boolean;
+  /** Server lokal murni: tidak ada repo GitHub sama sekali. */
+  localOnly: boolean;
 }
 
 export interface FileEntry {

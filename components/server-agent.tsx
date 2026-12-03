@@ -17,6 +17,7 @@ interface Info {
   agent: AgentInfo;
   token: string | null;
   localFiles: boolean;
+  localOnly?: boolean;
 }
 
 function CodeBlock({ text, label, copyText }: { text: string; label: string; copyText?: string }) {
@@ -295,39 +296,54 @@ export default function ServerAgentCard({ server }: { server: ServerView }) {
               </p>
             </div>
 
-            <div className="space-y-1.5">
-              <div className="text-[11px] font-medium text-text-secondary">Tempat simpan file (File Manager)</div>
-              <div className="flex flex-wrap items-center gap-2">
-                <button
-                  type="button"
-                  disabled={busy || !info?.localFiles}
-                  onClick={() => void act('files-github')}
-                  className={`${btn} ${!info?.localFiles ? 'bg-fill-hover' : ''}`}
-                >
-                  GitHub
-                </button>
-                <button
-                  type="button"
-                  disabled={busy || info?.localFiles === true}
-                  onClick={() => void act('files-local')}
-                  className={`${btn} ${info?.localFiles ? 'bg-fill-hover' : ''}`}
-                >
-                  Komputer / Termux (lokal)
-                </button>
+            {!info?.localOnly && (
+              <div className="space-y-1.5">
+                <div className="text-[11px] font-medium text-text-secondary">Tempat simpan file (File Manager)</div>
+                <div className="flex flex-wrap items-center gap-2">
+                  <button
+                    type="button"
+                    disabled={busy || !info?.localFiles}
+                    onClick={() => void act('files-github')}
+                    className={`${btn} ${!info?.localFiles ? 'bg-fill-hover' : ''}`}
+                  >
+                    GitHub
+                  </button>
+                  <button
+                    type="button"
+                    disabled={busy || info?.localFiles === true}
+                    onClick={() => void act('files-local')}
+                    className={`${btn} ${info?.localFiles ? 'bg-fill-hover' : ''}`}
+                  >
+                    Komputer / Termux (lokal)
+                  </button>
+                </div>
+                <p className="text-[11px] text-text-tertiary">
+                  {info?.localFiles
+                    ? 'Aktif: file dikirim ke folder bot di komputermu. Tidak ada yang dibuat di GitHub.'
+                    : 'Pilih lokal kalau tidak mau file dibuat di GitHub (token dan rahasia tetap di komputermu).'}
+                </p>
               </div>
-              <p className="text-[11px] text-text-tertiary">
-                {info?.localFiles
-                  ? 'Aktif: file dikirim ke folder bot di komputermu. Tidak ada yang dibuat di GitHub.'
-                  : 'Pilih lokal kalau tidak mau file dibuat di GitHub (token dan rahasia tetap di komputermu).'}
-              </p>
-            </div>
+
+            )}
 
             <ul className="text-[11px] leading-relaxed text-text-tertiary list-disc pl-4 space-y-1">
-              <li>
-                Saat Start, agent ambil kode dari repo (<span className="font-mono">git clone/pull</span> ke folder{' '}
-                <span className="font-mono">./bot</span>), pasang paket, lalu jalankan Startup Command.
-              </li>
-              <li>Edit file di tab File Manager, simpan, lalu Restart. Agent tarik versi terbaru.</li>
+              {info?.localOnly ? (
+                <>
+                  <li>
+                    Saat Start, agent pakai file di folder <span className="font-mono">./bot</span> di komputermu, pasang
+                    paket, lalu jalankan Startup Command. Tidak ada GitHub.
+                  </li>
+                  <li>Folder mulai kosong. Upload atau buat file di tab File Manager, lalu Start.</li>
+                </>
+              ) : (
+                <>
+                  <li>
+                    Saat Start, agent ambil kode dari repo (<span className="font-mono">git clone/pull</span> ke folder{' '}
+                    <span className="font-mono">./bot</span>), pasang paket, lalu jalankan Startup Command.
+                  </li>
+                  <li>Edit file di tab File Manager, simpan, lalu Restart. Agent tarik versi terbaru.</li>
+                </>
+              )}
               <li>
                 Matikan server: klik tombol Matikan server di bawah, atau Stop di Console. Agent di Termux HP ikut mati.
                 Bisa juga manual: tekan <span className="font-mono">Ctrl+C</span> di Termux.
@@ -350,9 +366,11 @@ export default function ServerAgentCard({ server }: { server: ServerView }) {
               <button type="button" disabled={busy} onClick={() => void act('token')} className={btn}>
                 Buat token baru
               </button>
-              <button type="button" disabled={busy} onClick={() => void act('disable')} className={btn}>
-                Kembali ke GitHub Actions
-              </button>
+              {!info?.localOnly && (
+                <button type="button" disabled={busy} onClick={() => void act('disable')} className={btn}>
+                  Kembali ke GitHub Actions
+                </button>
+              )}
             </div>
           </>
         )}

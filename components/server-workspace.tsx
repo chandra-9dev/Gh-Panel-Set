@@ -72,7 +72,7 @@ export default function ServerWorkspaceView({ serverId, activeTab }: Props) {
           <div className="flex items-center gap-2 text-xs font-mono text-text-tertiary">
             <span className="uppercase">{runtimeLabel(server.runtime, server.language)}</span>
             <span>·</span>
-            <span className="truncate">{server.repo}</span>
+            <span className="truncate">{server.localOnly ? 'komputer sendiri' : server.repo}</span>
           </div>
           <h1 className="text-lg sm:text-xl font-bold tracking-tight mt-0.5 text-text-primary truncate">
             {server.name}

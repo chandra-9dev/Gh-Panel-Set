@@ -49,8 +49,11 @@ export default function CreateServerPage() {
   const [ref, setRef] = useState('');
   const [loading, setLoading] = useState(false);
 
+  // Komputer sendiri = lokal penuh: tanpa repo GitHub, folder bot kosong.
+  const local = runOn === 'agent';
+  const effectiveMode: Mode | 'local' = local ? 'local' : mode;
   const picked = RUNTIMES.find((r) => r.id === runtime);
-  const canSubmit = name.trim().length > 0 && (mode === 'create' || repo.trim().length > 0);
+  const canSubmit = name.trim().length > 0 && (effectiveMode !== 'link' || repo.trim().length > 0);
 
   async function submit(e: React.FormEvent) {
     e.preventDefault();
@@ -58,7 +61,9 @@ export default function CreateServerPage() {
     setLoading(true);
     try {
       const payload =
-        mode === 'create'
+        effectiveMode === 'local'
+          ? { mode: 'local', name, runOn, runtime }
+          : effectiveMode === 'create'
           ? { mode, name, runOn, repoName: repoName.trim() || undefined, runtime, isPrivate: visibility === 'private' }
           : { mode, runOn, name, repo, workflow, ref: ref.trim() || undefined };
       const res = await apiFetch<{ server: ServerView }>('/api/servers', {
@@ -79,7 +84,7 @@ export default function CreateServerPage() {
   }
 
   const summaryRows: [string, string][] = [
-    ['Mode', mode === 'create' ? 'Repo baru' : 'Hubungkan repo'],
+    ['Sumber kode', local ? 'Folder di komputer' : mode === 'create' ? 'Repo baru' : 'Hubungkan repo'],
     ['Jalan di', runOn === 'agent' ? 'Komputer sendiri' : 'GitHub Actions'],
     ['Batas run', runOn === 'agent' ? 'Tanpa batas' : '6 jam per run'],
     ['Server di panel', String(servers.length)],
@@ -92,16 +97,6 @@ export default function CreateServerPage() {
           <SectionTitle n="01">Dari mana kodenya?</SectionTitle>
           <SegmentedControl
             stretch
-            ariaLabel="Mode"
-            value={mode}
-            onChange={setMode}
-            options={[
-              { value: 'create', label: 'Repo Baru' },
-              { value: 'link', label: 'Hubungkan Repo' },
-            ]}
-          />
-          <SegmentedControl
-            stretch
             ariaLabel="Jalankan di"
             value={runOn}
             onChange={setRunOn}
@@ -110,14 +105,26 @@ export default function CreateServerPage() {
               { value: 'agent', label: 'Komputer Sendiri' },
             ]}
           />
+          {!local && (
+            <SegmentedControl
+              stretch
+              ariaLabel="Mode"
+              value={mode}
+              onChange={setMode}
+              options={[
+                { value: 'create', label: 'Repo Baru' },
+                { value: 'link', label: 'Hubungkan Repo' },
+              ]}
+            />
+          )}
           <p className={hintClass}>
-            {runOn === 'agent'
-              ? 'Bot jalan di komputermu lewat agent kecil yang sambung ke panel. Ada input stdin, tanpa batas 6 jam. Komputer harus menyala.'
+            {local
+              ? 'Bot jalan di komputermu lewat agent kecil yang sambung ke panel. Semua file disimpan di komputermu, tidak ada repo GitHub. Folder bot mulai kosong: upload file lewat File Manager. Ada input stdin, tanpa batas 6 jam. Komputer harus menyala.'
               : 'Bot jalan di server GitHub Actions. Batas 6 jam per run, tidak ada stdin.'}
           </p>
         </section>
 
-        {mode === 'create' && (
+        {effectiveMode !== 'link' && (
           <section className="space-y-3">
             <SectionTitle n="02">Apa yang harus dijalankan?</SectionTitle>
             <p className={hintClass}>Pilih bahasa yang dipakai kodemu. Bisa diganti nanti di pengaturan server.</p>
@@ -154,7 +161,7 @@ export default function CreateServerPage() {
         )}
 
         <section className="space-y-3">
-          <SectionTitle n={mode === 'create' ? '03' : '02'}>Beri nama</SectionTitle>
+          <SectionTitle n={effectiveMode !== 'link' ? '03' : '02'}>Beri nama</SectionTitle>
           <div className="space-y-1.5">
             <label htmlFor="srv-name" className={labelClass}>
               Nama
@@ -181,7 +188,7 @@ export default function CreateServerPage() {
             <p className={hintClass}>Apa saja yang kamu suka. Bisa diganti nanti.</p>
           </div>
 
-          {mode === 'create' ? (
+          {effectiveMode === 'local' ? null : effectiveMode === 'create' ? (
             <>
               <div className="space-y-1.5">
                 <label htmlFor="srv-repo-name" className={labelClass}>
@@ -281,14 +288,14 @@ export default function CreateServerPage() {
           <div className="flex items-center gap-3">
             <span
               className="w-10 h-10 rounded-item shrink-0 flex items-center justify-center text-[12px] font-bold bg-fill"
-              style={mode === 'create' && picked ? { color: picked.color, background: `${picked.color}22` } : undefined}
+              style={effectiveMode !== 'link' && picked ? { color: picked.color, background: `${picked.color}22` } : undefined}
             >
-              {mode === 'create' && picked ? picked.mark : 'Git'}
+              {effectiveMode !== 'link' && picked ? picked.mark : 'Git'}
             </span>
             <div className="min-w-0">
               <div className="text-[13px] font-semibold text-text-primary truncate">{name.trim() || 'Server tanpa nama'}</div>
               <div className="text-[11px] text-text-tertiary truncate">
-                {mode === 'create' ? picked?.name : repo.trim() || 'Belum ada repo'}
+                {effectiveMode !== 'link' ? picked?.name : repo.trim() || 'Belum ada repo'}
               </div>
             </div>
           </div>

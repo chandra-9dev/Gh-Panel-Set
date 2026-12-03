@@ -199,44 +199,48 @@ export default function ServerSettingsTab({ server }: { server: ServerView }) {
                 </label>
                 <input id="set-name" value={name} maxLength={60} onChange={(e) => setName(e.target.value)} className={inputClass} />
               </div>
-              <div className="space-y-1.5">
-                <label htmlFor="set-repo" className={labelClass}>
-                  Repo
-                </label>
-                <input
-                  id="set-repo"
-                  value={repo}
-                  onChange={(e) => setRepo(e.target.value)}
-                  spellCheck={false}
-                  className={`${inputClass} font-mono`}
-                />
-              </div>
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                <div className="space-y-1.5">
-                  <label htmlFor="set-workflow" className={labelClass}>
-                    File Workflow
-                  </label>
-                  <input
-                    id="set-workflow"
-                    value={workflow}
-                    onChange={(e) => setWorkflow(e.target.value)}
-                    spellCheck={false}
-                    className={`${inputClass} font-mono`}
-                  />
-                </div>
-                <div className="space-y-1.5">
-                  <label htmlFor="set-ref" className={labelClass}>
-                    Branch
-                  </label>
-                  <input
-                    id="set-ref"
-                    value={ref}
-                    onChange={(e) => setRef(e.target.value)}
-                    spellCheck={false}
-                    className={`${inputClass} font-mono`}
-                  />
-                </div>
-              </div>
+              {!server.localOnly && (
+                <>
+                  <div className="space-y-1.5">
+                    <label htmlFor="set-repo" className={labelClass}>
+                      Repo
+                    </label>
+                    <input
+                      id="set-repo"
+                      value={repo}
+                      onChange={(e) => setRepo(e.target.value)}
+                      spellCheck={false}
+                      className={`${inputClass} font-mono`}
+                    />
+                  </div>
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                    <div className="space-y-1.5">
+                      <label htmlFor="set-workflow" className={labelClass}>
+                        File Workflow
+                      </label>
+                      <input
+                        id="set-workflow"
+                        value={workflow}
+                        onChange={(e) => setWorkflow(e.target.value)}
+                        spellCheck={false}
+                        className={`${inputClass} font-mono`}
+                      />
+                    </div>
+                    <div className="space-y-1.5">
+                      <label htmlFor="set-ref" className={labelClass}>
+                        Branch
+                      </label>
+                      <input
+                        id="set-ref"
+                        value={ref}
+                        onChange={(e) => setRef(e.target.value)}
+                        spellCheck={false}
+                        className={`${inputClass} font-mono`}
+                      />
+                    </div>
+                  </div>
+                </>
+              )}
               {saveError && <p className="text-xs text-red-500">{saveError}</p>}
             </div>
           </section>
@@ -331,85 +335,87 @@ export default function ServerSettingsTab({ server }: { server: ServerView }) {
             </div>
           </section>
 
-          <section className={sectionClass}>
-            <div className="px-4 sm:px-5 h-12 flex items-center border-b border-border-alpha-14">
-              <h2 className="text-xs font-semibold uppercase tracking-wider text-text-secondary">
-                Secrets (Environment Bot)
-              </h2>
-            </div>
-            <div className="p-4 sm:p-5 space-y-4">
-              <p className="text-xs leading-relaxed text-text-tertiary">
-                Secret dienkripsi sebelum dikirim ke GitHub dan tidak bisa dibaca lagi. Workflow bawaan membaca secret{' '}
-                <span className="font-mono">TOKEN</span> sebagai environment <span className="font-mono">TOKEN</span>.
-              </p>
+          {!server.localOnly && (
+            <section className={sectionClass}>
+              <div className="px-4 sm:px-5 h-12 flex items-center border-b border-border-alpha-14">
+                <h2 className="text-xs font-semibold uppercase tracking-wider text-text-secondary">
+                  Secrets (Environment Bot)
+                </h2>
+              </div>
+              <div className="p-4 sm:p-5 space-y-4">
+                <p className="text-xs leading-relaxed text-text-tertiary">
+                  Secret dienkripsi sebelum dikirim ke GitHub dan tidak bisa dibaca lagi. Workflow bawaan membaca secret{' '}
+                  <span className="font-mono">TOKEN</span> sebagai environment <span className="font-mono">TOKEN</span>.
+                </p>
 
-              {secretsError ? (
-                <div className="text-xs text-red-500">{secretsError}</div>
-              ) : secrets === null ? (
-                <div className="text-xs text-text-tertiary">Memuat...</div>
-              ) : secrets.length === 0 ? (
-                <div className="py-4 text-center text-xs text-text-tertiary rounded-control border border-dashed border-border-alpha-33">
-                  Belum ada secret.
-                </div>
-              ) : (
-                <ul className="rounded-control border border-border-alpha-14 divide-y divide-border-alpha-14">
-                  {secrets.map((s) => (
-                    <li key={s.name} className="h-11 px-3 flex items-center gap-3 text-xs">
-                      <KeyRound className="w-3.5 h-3.5 text-text-tertiary shrink-0" />
-                      <span className="font-mono font-medium flex-1 truncate">{s.name}</span>
-                      <span className="text-[11px] text-text-tertiary hidden sm:inline">{formatDateTime(s.updatedAt)}</span>
-                      <button
-                        type="button"
-                        onClick={() => void removeSecret(s)}
-                        aria-label={`Hapus ${s.name}`}
-                        className="w-7 h-7 rounded-control flex items-center justify-center text-text-tertiary hover:text-red-500 hover:bg-red-500/10 cursor-pointer"
-                      >
-                        <Trash2 className="w-3.5 h-3.5" />
-                      </button>
-                    </li>
-                  ))}
-                </ul>
-              )}
+                {secretsError ? (
+                  <div className="text-xs text-red-500">{secretsError}</div>
+                ) : secrets === null ? (
+                  <div className="text-xs text-text-tertiary">Memuat...</div>
+                ) : secrets.length === 0 ? (
+                  <div className="py-4 text-center text-xs text-text-tertiary rounded-control border border-dashed border-border-alpha-33">
+                    Belum ada secret.
+                  </div>
+                ) : (
+                  <ul className="rounded-control border border-border-alpha-14 divide-y divide-border-alpha-14">
+                    {secrets.map((s) => (
+                      <li key={s.name} className="h-11 px-3 flex items-center gap-3 text-xs">
+                        <KeyRound className="w-3.5 h-3.5 text-text-tertiary shrink-0" />
+                        <span className="font-mono font-medium flex-1 truncate">{s.name}</span>
+                        <span className="text-[11px] text-text-tertiary hidden sm:inline">{formatDateTime(s.updatedAt)}</span>
+                        <button
+                          type="button"
+                          onClick={() => void removeSecret(s)}
+                          aria-label={`Hapus ${s.name}`}
+                          className="w-7 h-7 rounded-control flex items-center justify-center text-text-tertiary hover:text-red-500 hover:bg-red-500/10 cursor-pointer"
+                        >
+                          <Trash2 className="w-3.5 h-3.5" />
+                        </button>
+                      </li>
+                    ))}
+                  </ul>
+                )}
 
-              <form onSubmit={addSecret} className="grid grid-cols-1 sm:grid-cols-[180px_1fr_auto] gap-2 items-end">
-                <div className="space-y-1.5">
-                  <label htmlFor="sec-name" className={labelClass}>
-                    Nama
-                  </label>
-                  <input
-                    id="sec-name"
-                    value={secretName}
-                    onChange={(e) => setSecretName(e.target.value)}
-                    required
-                    spellCheck={false}
-                    className={`${inputClass} font-mono uppercase`}
-                  />
-                </div>
-                <div className="space-y-1.5">
-                  <label htmlFor="sec-value" className={labelClass}>
-                    Nilai
-                  </label>
-                  <input
-                    id="sec-value"
-                    type="password"
-                    value={secretValue}
-                    onChange={(e) => setSecretValue(e.target.value)}
-                    required
-                    autoComplete="off"
-                    placeholder="nilai rahasia"
-                    className={`${inputClass} font-mono`}
-                  />
-                </div>
-                <button
-                  type="submit"
-                  disabled={secretBusy}
-                  className="h-9 px-4 rounded-control bg-btn-primary-bg text-btn-primary-text text-xs font-medium disabled:opacity-50 cursor-pointer"
-                >
-                  {secretBusy ? 'Menyimpan...' : 'Simpan Secret'}
-                </button>
-              </form>
-            </div>
-          </section>
+                <form onSubmit={addSecret} className="grid grid-cols-1 sm:grid-cols-[180px_1fr_auto] gap-2 items-end">
+                  <div className="space-y-1.5">
+                    <label htmlFor="sec-name" className={labelClass}>
+                      Nama
+                    </label>
+                    <input
+                      id="sec-name"
+                      value={secretName}
+                      onChange={(e) => setSecretName(e.target.value)}
+                      required
+                      spellCheck={false}
+                      className={`${inputClass} font-mono uppercase`}
+                    />
+                  </div>
+                  <div className="space-y-1.5">
+                    <label htmlFor="sec-value" className={labelClass}>
+                      Nilai
+                    </label>
+                    <input
+                      id="sec-value"
+                      type="password"
+                      value={secretValue}
+                      onChange={(e) => setSecretValue(e.target.value)}
+                      required
+                      autoComplete="off"
+                      placeholder="nilai rahasia"
+                      className={`${inputClass} font-mono`}
+                    />
+                  </div>
+                  <button
+                    type="submit"
+                    disabled={secretBusy}
+                    className="h-9 px-4 rounded-control bg-btn-primary-bg text-btn-primary-text text-xs font-medium disabled:opacity-50 cursor-pointer"
+                  >
+                    {secretBusy ? 'Menyimpan...' : 'Simpan Secret'}
+                  </button>
+                </form>
+              </div>
+            </section>
+          )}
         </div>
         <div className="space-y-5 min-w-0">
           <ServerAgentCard server={server} />

@@ -16,6 +16,11 @@ const MAX_UNZIPPED_BYTES = 80 * 1024 * 1024;
 const MAX_ZIP_FILES = 1000;
 const BATCH_BYTES = 6 * 1024 * 1024;
 
+/** Server lokal murni dipakai `local/<nama>` sebagai repo palsu (tidak ada di GitHub). */
+export const LOCAL_REPO_PREFIX = 'local/';
+export const isLocalOnly = (rec: ServerRecord): boolean =>
+  rec.mode === 'agent' && rec.localFiles === true && rec.repo.startsWith(LOCAL_REPO_PREFIX);
+
 export const isLocal = (rec: ServerRecord): boolean => rec.mode === 'agent' && rec.localFiles === true;
 
 interface ListDir {
